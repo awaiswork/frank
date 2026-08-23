@@ -20,6 +20,7 @@ import type {
   CategoryCreate,
   CategoryUpdate,
   DailyNote,
+  DetectedRecurring,
   Features,
   Goal,
   ImportResult,
@@ -435,6 +436,21 @@ export function useDeleteRecurring() {
       void client.invalidateQueries({ queryKey: ['recurring'] });
       invalidateMoney(client);
     },
+  });
+}
+
+/**
+ * Repeats already in the ledger that nobody has declared.
+ *
+ * Kept out of the money fan-out on purpose: it is a suggestion, not a figure, and it
+ * changes about as often as somebody's subscriptions do. Refetching it whenever a coffee
+ * is logged would be a full history scan for no new information.
+ */
+export function useDetectedRecurring() {
+  return useQuery({
+    queryKey: ['recurring', 'detected'],
+    queryFn: () => apiFetch<DetectedRecurring[]>('/recurring/detected'),
+    staleTime: 30 * 60 * 1000,
   });
 }
 

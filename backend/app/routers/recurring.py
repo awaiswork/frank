@@ -18,7 +18,15 @@ from sqlalchemy.orm import Session
 
 from app.deps import CurrentUser, DbSession, LedgerUpToDate, Today
 from app.models import Account, Category, RecurringSkip, RecurringTemplate
-from app.schemas import RecurringCreate, RecurringOut, RecurringUpdate, SkipIn, UpcomingOut
+from app.schemas import (
+    DetectedRecurringOut,
+    RecurringCreate,
+    RecurringOut,
+    RecurringUpdate,
+    SkipIn,
+    UpcomingOut,
+)
+from app.services import detect
 from app.services.recurring import occurrences
 
 router = APIRouter(prefix="/recurring", tags=["recurring"])
@@ -118,6 +126,36 @@ def list_recurring(
     rows = list(db.scalars(stmt.order_by(RecurringTemplate.name)))
     skips = _skips_for(db, [row.id for row in rows])
     return [_out(row, today, skips.get(row.id)) for row in rows]
+
+
+@router.get("/detected", response_model=list[DetectedRecurringOut], dependencies=[LedgerUpToDate])
+def detected(user: CurrentUser, db: DbSession, today: Today) -> list[DetectedRecurringOut]:
+    """Repeats the ledger already shows that nobody has declared.
+
+    The subscriptions people forget are precisely the ones never entered here, and they
+    have been sitting in the transaction history all along. See `services/detect` for why
+    the bar is three occurrences with both a steady rhythm *and* a steady price — a
+    detector that cannot tell a weekly shop from a monthly subscription is noise.
+
+    Read-only. It suggests; the user decides. Creating templates from a guess would put
+    forecast money against safe-to-spend on the strength of arithmetic nobody agreed to.
+
+    Route order: this must stay above `/{template_id}` or "detected" is read as an id.
+    """
+    return [
+        DetectedRecurringOut(
+            label=found.label,
+            amount_cents=found.amount_cents,
+            cadence=found.cadence,  # type: ignore[arg-type]
+            occurrences=found.occurrences,
+            first_on=found.first_on,
+            last_on=found.last_on,
+            next_expected_on=found.next_expected_on,
+            category_id=found.category_id,
+            account_id=found.account_id,
+        )
+        for found in detect.find(db, user.id, today)
+    ]
 
 
 @router.get("/upcoming", response_model=list[UpcomingOut], dependencies=[LedgerUpToDate])
