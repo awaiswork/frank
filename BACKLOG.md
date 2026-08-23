@@ -49,10 +49,10 @@ The roadmap above is closed. Phase 7 was never built and is not scheduled — se
 
 ### Beyond the roadmap — shipped 2026-08-23
 
-Eight changes that came out of a review of the finished app rather than the original
-plan. The first three are bugs the roadmap never anticipated, and the ordering is
-deliberate: nothing new was built until the app stopped stating figures it could not
-justify. Detail in §5.
+Nine changes that came out of a review of the finished app rather than the original
+plan. Several are bugs the roadmap never anticipated, and the ordering is deliberate:
+nothing new was built until the app stopped stating figures it could not justify. The
+ninth came from the user rather than the review. Detail in §5.
 
 | # | Scope | Merged | Migration |
 | --- | --- | --- | --- |
@@ -64,6 +64,7 @@ justify. Detail in §5.
 | 6 | PWA — installable, opens before the server wakes | #28 | — |
 | 7 | Detecting the subscriptions nobody declared | #29 | — |
 | 8 | Full data export, and account deletion | #30 | — |
+| 9 | Pointer cursors · reconcile intent · investments · month totals | #32 | **0020** |
 
 ---
 
@@ -118,6 +119,25 @@ Added by the tranche of 2026-08-23:
 - **Suggestions state their evidence, not their conclusion.** Anything the app infers —
   a category, a subscription — shows what it inferred it from and is never applied
   without a tap.
+- **A balance difference is two events, and the app asks which.** Reconciling wrote a
+  correction unconditionally, and corrections are outside every aggregate. That is right
+  when the ledger drifted and wrong when the money really moved — and wrong in the
+  direction that flatters the reader, which is the worst direction to be wrong. The
+  direction comes from the *sign*, never from the caller, so a request claiming a
+  shortfall was income is unrepresentable rather than validated.
+- **A change in what something is worth is never income or spending.** A car depreciating
+  is not €2,000 of spending and a fund rising is not €500 of income: no money moved. The
+  revaluation flow therefore offers no income/expense choice at all, because a house price
+  rise increasing somebody's safe-to-spend is the most expensive thing this app could get
+  wrong. Selling is a different event, recorded as income against the account the money
+  lands in.
+- **Cost basis is isolated from cash, deliberately.** `asset_contributions` moves no
+  balance and no aggregate reads it. That isolation is the whole reason it cannot
+  double-count against the ordinary entry the user already records for the money leaving
+  their account.
+- **Any control that responds to a click says so.** Enforced once in `index.css` rather
+  than per component — Tailwind v4's preflight sets `cursor: default` on buttons, so the
+  default is wrong and a per-call-site fix has to be remembered for ever.
 
 ---
 
@@ -145,6 +165,9 @@ Decided 2026-08-23, same standing:
 | 10 | Which currencies are accepted at all | **Those the ECB publishes rates for, less the zero-decimal ones.** A reporting currency must be one we can price other money against; and a currency with no minor unit has no representation in a ledger that is integer cents end to end, so it is refused rather than mangled. |
 | 11 | Where a statement is parsed | **In the browser.** The server never receives rows the user chose not to import, there is no upload endpoint, no temporary file, nothing in a request log. |
 | 12 | Category memory: stored rules or derived? | **Derived from the ledger.** A rules table is a second copy of a fact the transactions already hold, and the two diverge the moment somebody recategorises a row. |
+| 13 | Does a paper gain ever reach income? | **No.** Unrealised movement stays in the portfolio and out of every spending figure. Letting it in would make somebody's safe-to-spend depend on a house price, and unpicking that once figures had been read and acted on is not a migration. |
+| 14 | Is cost basis linked to the account the money came from? | **No, for now.** A contribution records what an asset cost and nothing else. Linking it would need a transfer whose far side is not an account — unrepresentable — or an expense for money that was not spent, which corrupts every spending figure. Deferred with the precondition, see §6. |
+| 15 | How is investment return measured? | **`(value − basis) ÷ contributed`.** Not time- or money-weighted, not annualised. Those measure a *manager*; this measures "am I ahead". They also have edge cases where they return a number that is defined and meaningless, and plain subtraction has none. |
 
 Reversible, defer freely: recurring cadence model, digest content and cadence, IOU UI,
 allocation buckets, FX provider choice, investment tracking depth, whether `/more`
@@ -742,9 +765,9 @@ mostly unrelated churn.
 
 ## 5. Beyond the roadmap — 2026-08-23
 
-Eight changes from a review of the finished app. The order matters: the first three are
-corrections, and nothing new was added until the app stopped stating figures it could not
-justify.
+Nine changes. The first eight came from a review of the finished app, and their order
+matters: three are corrections, and nothing new was added until the app stopped stating
+figures it could not justify. The ninth came from the user.
 
 ### 1 — Currency correctness, and the reporting-currency lock · #23
 
@@ -882,6 +905,57 @@ that it does.
 
 ---
 
+### 9 — Pointer cursors, reconcile intent, investments, month totals · #32 · **migration 0020**
+
+The first change from the user rather than from a review, and the one that turned up the
+sharpest bug of the tranche.
+
+**Clickable things look clickable.** Tailwind v4's preflight sets `cursor: default` on
+buttons — a deliberate change from v3 — and this app had 55 buttons and one
+`cursor-pointer`, so every control looked inert. One base rule in `index.css` rather than
+55 class additions that would have to be remembered for every button written afterwards.
+`:where()` keeps specificity at zero so a component wanting a different cursor still wins.
+Disabled controls get `not-allowed`: a pointer over something that will not respond is its
+own small lie.
+
+**Reconciling asks what the difference was.** It wrote `adjustment_up`/`adjustment_down`
+unconditionally, and every aggregate excludes those. Right when the ledger drifted; wrong
+when the money really moved. Forget to log a €40 card payment, reconcile against the bank,
+and the app quietly agreed you had not spent it — the month reads €40 low for ever, and it
+is wrong in the direction that *flatters* the reader. The direction now comes from the sign
+rather than from the caller, so a request claiming a shortfall was income cannot be
+expressed. `correction` stays the default, so a client that never learned about the choice
+cannot silently start writing spending. A correction still cannot carry a category: it is
+not spending, so a category would put it in a budget it can never belong to.
+
+**Investments can say "up €500" rather than only "worth €5,500".** `asset_valuations` said
+what a thing is worth; nothing said what it cost, and the difference between those is the
+whole of investment tracking. `asset_contributions` is that missing fact.
+
+**The refinement worth recording.** The request was for the same income/expense dialog on
+*revaluation*. That one was not built, deliberately: a car depreciating is not spending and
+a fund rising is not income, because no money moved — and wiring it in would make a house
+price rise increase somebody's safe-to-spend, the most expensive thing this app could get
+wrong. Revaluation stays on paper; selling is recorded as income against the account the
+money lands in, plus a withdrawal to lower the basis. Reconcile *did* get the dialog,
+because there the money genuinely moved. Two tests exist only to hold that line.
+
+Two figures the portfolio refuses to state: a **return** is absent, not zero, when nothing
+was contributed — a percentage needs something to be a percentage of; a **gain** is absent,
+not a total loss, until the asset has been valued. Unvalued positions are left out of the
+totals and counted, rather than folded in at what they cost.
+`AssetCreate.value_cents` became optional, because an investment often starts as a cost
+with no value yet.
+
+**And the plainest question finally has an answer** — what came in, what went out, and the
+difference. Deliberately not safe-to-spend, which is a forecast: it subtracts budgets still
+unspent and money set aside for goals. Transfers and corrections are outside both figures
+by allow-list, which is what makes the pair mean anything.
+
+`0020` adds `asset_contributions`. Additive: a new table, nothing to backfill.
+
+---
+
 ## 6. Cut and deferred — with reasons, so it isn't re-litigated
 
 - **Display-only currency conversion.** Cut. Converting historical totals at today's rate
@@ -914,6 +988,19 @@ that it does.
 - **Importing a Frankly export back in.** Not built. The export carries `format_version`
   so a future importer can refuse a document it does not understand, but nothing reads
   one today — round-tripping needs an answer for what happens to ids that already exist.
+- **Linking a contribution to the account the money came from.** Deferred with a
+  precondition, not a date. Buying an investment moves cash *and* creates cost basis, and
+  wiring the two together needs either a transfer whose far side is not an account
+  (unrepresentable — `counter_account_id` points at `accounts`) or an expense for money
+  that was not spent (corrupts every spending figure). The honest third option is an
+  account type that has both a ledger and a market value, which is a real piece of
+  modelling. Until then a contribution is cost basis only and the cash side is the
+  ordinary entry the user already records — and the dialog says so, because a screen that
+  takes an amount without saying where it went is assumed to have moved money.
+- **Realising a gain in one step.** Not built. Selling is a withdrawal here plus income
+  against the account the money landed in, entered separately. Collapsing it into one
+  action means deciding what happens when the two figures disagree, which is a question
+  worth answering deliberately rather than in passing.
 - **A persistent global account switcher.** Rejected. A sticky filter makes every number
   on every screen ambiguous — someone leaves it on "Current", reads a safe-to-spend that
   excludes their savings, and gets no signal they are looking at a slice. Account
@@ -938,6 +1025,9 @@ Independent of this expansion, but several get worse once accounts exist.
 | The month list and CSV export truncated silently | `PAGE_SIZE = 50` with a client that never sent `page`. The list ended with a clean edge and no hint; the export wrote the same fifty rows under a label naming the month. | **Fixed** — the endpoint returns a `total` over the same filters and a server-derived `has_more`; the list paginates and states both figures; the export fetches every page. |
 | Custom categories rendered grey | `categoryColor` resolved by name only and fell back to `var(--muted)` — the shade used for *uncategorised* — so any category the user made looked broken from the moment it existed. Latent until categories became creatable. | **Fixed** — falls through to the stored hex, mapping palette values back to theme tokens so a custom category themes like a seeded one. |
 | `asset_valuations` was absent from the data export | Found only by writing the completeness test: the table hangs off `assets` rather than `users`, so a user-scoped dump missed it entirely. | **Fixed** — parent relationships are declared once in `VIA_PARENT`; the drift test asserts every column of every exported model is exported or deliberately excluded. |
+| Reconciling understated spending, in the flattering direction | Every balance difference was written as a correction, and corrections are outside every aggregate. Forget to log a card payment, reconcile against the bank, and the app agreed you had not spent it — the month read low for ever, with nothing anywhere to say so. | **Fixed** — the screen asks whether the difference was real money or a ledger error; the direction comes from the sign so the two cannot disagree; `correction` stays the default so an old client cannot silently start writing spending. |
+| Nothing clickable showed a pointer cursor | Tailwind v4's preflight sets `cursor: default` on buttons, a change from v3. 55 buttons, one `cursor-pointer`. Every control in the app looked inert, and nothing in the codebase said why. | **Fixed** — one zero-specificity base rule in `index.css`, plus `not-allowed` on disabled controls. |
+| An investment could be valued but never measured | `asset_valuations` said what a thing was worth; nothing recorded what it cost, so a holding could show €5,500 and never "up €500". | **Fixed** — `asset_contributions` (migration 0020) carries cost basis, deliberately isolated from cash so it cannot double-count. |
 | Migrations are never proven to match the models | Tests build the schema from `Base.metadata.create_all`; CI separately proves migrations *apply*. Nothing checks they agree. | Phase 0a |
 
 ---
