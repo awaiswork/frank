@@ -6,16 +6,20 @@ import type { AdviceHistory, AdviceVerdict } from '../api/types';
 import { VerdictStamp } from '../components/VerdictStamp';
 import { ComingSoonBadge } from '../components/bits';
 import { Button, Card, EmptyState, SectionLabel } from '../components/ui';
+import { useMoney } from '../lib/useMoney';
 import { verdictLabel, verdictSoft } from '../lib/verdict';
 
-const SUGGESTIONS: ReadonlyArray<readonly [string, string]> = [
-  ['Headphones', 'Should I buy 240€ headphones?'],
-  ['Weekend trip', 'Should I take a 480€ weekend trip?'],
-  ['New laptop', 'Should I buy a 1200€ laptop?'],
-  ['Coffee', 'Should I get a 3,50€ coffee?'],
+/** The example questions. The amount carries the reader's own currency mark, so the
+ *  prompts do not offer a euro to somebody who reports in pounds. */
+const SUGGESTIONS: ReadonlyArray<readonly [string, (mark: string) => string]> = [
+  ['Headphones', (m: string) => `Should I buy 240${m} headphones?`],
+  ['Weekend trip', (m: string) => `Should I take a 480${m} weekend trip?`],
+  ['New laptop', (m: string) => `Should I buy a 1200${m} laptop?`],
+  ['Coffee', (m: string) => `Should I get a 3,50${m} coffee?`],
 ];
 
 export function Advisor() {
+  const money = useMoney();
   const queryClient = useQueryClient();
   const { features, ready } = useFeatures();
   const off = ready && !features.advisor;
@@ -110,10 +114,10 @@ export function Advisor() {
 
       {!off && !streaming && !verdict && (
         <div className="flex flex-wrap gap-2.5">
-          {SUGGESTIONS.map(([label, q]) => (
+          {SUGGESTIONS.map(([label, ask]) => (
             <button
               key={label}
-              onClick={() => runAsk(q)}
+              onClick={() => runAsk(ask(money.mark))}
               className="rounded-full border border-line-2 bg-surface px-3.5 py-2 text-[13.5px] font-medium text-ink-2 hover:text-ink"
             >
               {label}

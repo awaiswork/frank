@@ -5,6 +5,7 @@ import type { Category, Kind, NlDraft } from '../api/types';
 import { useCapture } from '../capture/useCapture';
 import { categoryColor } from '../lib/categoryColor';
 import { parseAmountToCents } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 import { ComingSoonBadge, FranklyCallout } from './bits';
 import { Button } from './ui';
 
@@ -240,6 +241,7 @@ function DraftCard({
   categories: Category[];
   onDone: () => void;
 }) {
+  const money = useMoney();
   const create = useCreateTransaction();
   const [amount, setAmount] = useState(centsToInput(draft.amount_cents));
   const [description, setDescription] = useState(draft.description);
@@ -340,7 +342,7 @@ function DraftCard({
               err ? 'text-over' : 'text-ink'
             }`}
           />
-          <span className="num text-[18px] text-muted">€</span>
+          <span className="num text-[18px] text-muted">{money.mark}</span>
         </div>
       </div>
 

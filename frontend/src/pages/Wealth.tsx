@@ -16,7 +16,8 @@ import { NetWorthTrend } from '../components/NetWorthTrend';
 import { Button, Card, EmptyState, Field, SectionLabel, TextInput } from '../components/ui';
 import { Money } from '../components/Money';
 import { todayISO } from '../lib/date';
-import { formatMoney, parseAmountToCents } from '../lib/money';
+import { parseAmountToCents } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 
 /** Ledger accounts only — a car or a flat has no entries to sum, so it isn't one. */
 const TYPES: { value: AccountType; label: string; hint: string }[] = [
@@ -179,6 +180,7 @@ export function Wealth() {
 }
 
 function AccountRow({ account, last }: { account: Account; last: boolean }) {
+  const money = useMoney();
   const update = useUpdateAccount();
   const remove = useDeleteAccount();
   const [open, setOpen] = useState(false);
@@ -211,7 +213,7 @@ function AccountRow({ account, last }: { account: Account; last: boolean }) {
       {open && (
         <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-muted">
           <span>
-            Opened {account.opened_on} at {formatMoney(account.opening_balance_cents)}
+            Opened {account.opened_on} at {money.format(account.opening_balance_cents)}
           </span>
           <span className="grow" />
           <Button variant="ghost" onClick={() => setReconciling((v) => !v)}>
@@ -243,6 +245,7 @@ function AccountRow({ account, last }: { account: Account; last: boolean }) {
 }
 
 function Reconcile({ account, onDone }: { account: Account; onDone: () => void }) {
+  const money = useMoney();
   const reconcile = useReconcileAccount();
   const [value, setValue] = useState(String(account.balance_cents / 100));
 
@@ -272,7 +275,7 @@ function Reconcile({ account, onDone }: { account: Account; onDone: () => void }
       <p className="text-[13px] text-muted">
         {delta == null || delta === 0
           ? 'No correction needed — that matches.'
-          : `Frankly will log a correction of ${formatMoney(delta, { signed: true })}.`}
+          : `Frankly will log a correction of ${money.format(delta, { signed: true })}.`}
       </p>
       <div className="flex items-center gap-2.5">
         <Button type="submit" disabled={signed == null || reconcile.isPending}>

@@ -7,9 +7,10 @@ import { MonthSwitcher } from '../components/MonthSwitcher';
 import { Button, Card, TextInput } from '../components/ui';
 import { categoryColor } from '../lib/categoryColor';
 import { currentMonth } from '../lib/date';
-import { formatMoney, parseAmountToCents } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 
 export function Budgets() {
+  const money = useMoney();
   const [month, setMonth] = useState(currentMonth());
   const categories = useCategories();
   const budgets = useBudgets(month);
@@ -46,8 +47,8 @@ export function Budgets() {
             is now allowed to break between them. */}
         <div className="min-w-0 text-right">
           <div className="num text-[20px] font-semibold">
-            {formatMoney(totalSpent, { symbol: false })}{' '}
-            <span className="text-[15px] text-muted">/ {formatMoney(totalLimit)}</span>
+            {money.format(totalSpent, { symbol: false })}{' '}
+            <span className="text-[15px] text-muted">/ {money.format(totalLimit)}</span>
           </div>
           <div className="text-[12.5px] text-muted">spent of budgeted · {daysLeft} days left</div>
         </div>
@@ -84,6 +85,7 @@ function BudgetRow({
   month: string;
   daysLeft: number;
 }) {
+  const money = useMoney();
   const upsert = useUpsertBudget(month);
   const remove = useDeleteBudget(month);
   const [editing, setEditing] = useState(false);
@@ -97,7 +99,7 @@ function BudgetRow({
   }
 
   function save() {
-    const cents = parseAmountToCents(value);
+    const cents = money.parseAmount(value);
     if (cents === null) return;
     upsert.mutate(
       { categoryId: category.id, limitCents: cents },
@@ -113,13 +115,13 @@ function BudgetRow({
   let noteColor = 'var(--muted)';
   if (budget) {
     if (over) {
-      note = `Over by ${formatMoney(budget.spent_cents - budget.limit_cents)}`;
+      note = `Over by ${money.format(budget.spent_cents - budget.limit_cents)}`;
       noteColor = 'var(--over)';
     } else if (ahead) {
-      note = `${formatMoney(left)} left · ahead of pace`;
+      note = `${money.format(left)} left · ahead of pace`;
       noteColor = 'var(--wait)';
     } else {
-      note = `${formatMoney(left)} left · on pace`;
+      note = `${money.format(left)} left · on pace`;
       noteColor = 'var(--muted)';
     }
   }
@@ -141,7 +143,7 @@ function BudgetRow({
           <div className="flex items-center gap-2">
             {budget && (
               <span className="num text-[14px] whitespace-nowrap text-muted">
-                {formatMoney(budget.spent_cents, { symbol: false })} /
+                {money.format(budget.spent_cents, { symbol: false })} /
               </span>
             )}
             <TextInput
@@ -178,7 +180,8 @@ function BudgetRow({
             onClick={() => setEditing(true)}
             className="num border-b border-dashed border-line-2 pb-px text-[14px] font-semibold whitespace-nowrap text-muted hover:text-ink"
           >
-            {formatMoney(budget.spent_cents, { symbol: false })} / {formatMoney(budget.limit_cents)}
+            {money.format(budget.spent_cents, { symbol: false })} /{' '}
+            {money.format(budget.limit_cents)}
           </button>
         )}
       </div>

@@ -22,6 +22,9 @@ export interface User {
   monthly_income_cents: number | null;
   /** Verification is a soft gate — false means "show the banner", never "block". */
   email_verified: boolean;
+  /** Whether `currency` can still be changed — i.e. whether anything is denominated in
+   *  it yet. Derived server-side, because the rule belongs where it is enforced. */
+  currency_locked: boolean;
 }
 
 /** The shape every non-resource auth endpoint answers with. */

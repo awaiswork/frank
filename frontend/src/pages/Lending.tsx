@@ -4,7 +4,8 @@ import type { Account } from '../api/types';
 import { Money } from '../components/Money';
 import { Button, Card, EmptyState, Field, SectionLabel, TextInput } from '../components/ui';
 import { todayISO } from '../lib/date';
-import { formatMoney, parseAmountToCents } from '../lib/money';
+import { parseAmountToCents } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 
 /**
  * Who owes you, and who you owe.
@@ -150,6 +151,7 @@ function Settle({
   accounts: Account[];
   onDone: () => void;
 }) {
+  const money = useMoney();
   const create = useCreateTransaction();
   const outstanding = Math.abs(person.balance_cents);
   const theyOweYou = person.balance_cents > 0;
@@ -209,7 +211,7 @@ function Settle({
       </div>
       {cents != null && cents > outstanding && (
         <p className="text-[13px] text-muted">
-          That's more than the {formatMoney(outstanding)} outstanding — the rest will flip the
+          That's more than the {money.format(outstanding)} outstanding — the rest will flip the
           balance the other way.
         </p>
       )}
