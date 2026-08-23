@@ -495,6 +495,27 @@ class ImportResult(BaseModel):
     dry: bool
 
 
+class DetectedRecurringOut(BaseModel):
+    """A repeat found in the ledger that no template describes.
+
+    Every field is evidence rather than a conclusion, because this surface is making a
+    claim and the person reading it should be able to check it: how many times, since
+    when, how much, when the next one is due. "Netflix, monthly" on its own asks to be
+    trusted; "9,99 € monthly, 7 times since January, next around the 14th" can be
+    disagreed with.
+    """
+
+    label: str
+    amount_cents: int
+    cadence: Cadence
+    occurrences: int
+    first_on: dt.date
+    last_on: dt.date
+    next_expected_on: dt.date
+    category_id: uuid.UUID | None
+    account_id: uuid.UUID | None
+
+
 class LabelSuggestion(BaseModel):
     """A label the user has typed before, and the category they filed it under.
 

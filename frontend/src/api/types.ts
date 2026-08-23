@@ -246,6 +246,22 @@ export interface RecurringCreate {
   account_id?: string | null;
 }
 
+/** A repeat found in the ledger that no template describes.
+ *
+ *  Every field is evidence rather than a conclusion — how many times, since when, how
+ *  much, when next — because this surface makes a claim and it should be checkable. */
+export interface DetectedRecurring {
+  label: string;
+  amount_cents: number;
+  cadence: Cadence;
+  occurrences: number;
+  first_on: string;
+  last_on: string;
+  next_expected_on: string;
+  category_id: string | null;
+  account_id: string | null;
+}
+
 export interface Upcoming {
   template_id: string;
   name: string;

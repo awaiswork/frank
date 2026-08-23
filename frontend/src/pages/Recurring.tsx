@@ -3,6 +3,7 @@ import {
   useAccounts,
   useCategories,
   useCreateRecurring,
+  useDetectedRecurring,
   useDeleteRecurring,
   useRecurring,
   useSkipOccurrence,
@@ -12,7 +13,7 @@ import {
 import type { Cadence, Kind, Recurring as RecurringItem, Upcoming } from '../api/types';
 import { Money } from '../components/Money';
 import { Button, Card, EmptyState, Field, SectionLabel, TextInput } from '../components/ui';
-import { todayISO } from '../lib/date';
+import { monthLabel, todayISO } from '../lib/date';
 import { parseAmountToCents } from '../lib/money';
 
 const CADENCES: { value: Cadence; label: string }[] = [
@@ -76,11 +77,109 @@ export function Recurring() {
         </>
       )}
 
+      <Noticed />
       <Group label="Going out" items={expense} />
       <Group label="Coming in" items={income} />
       {rows.length > 0 && <UpcomingList />}
     </section>
   );
+}
+
+/**
+ * Repeats the ledger already shows that nobody declared.
+ *
+ * The list this screen manages only knows what someone typed into it, and the
+ * subscriptions people forget are exactly the ones they never got round to entering.
+ * They have been in the transaction history the whole time.
+ *
+ * It states its evidence rather than its conclusion — how many times, since when, at what
+ * price — because it is making a claim about somebody's money on the strength of
+ * arithmetic. "Netflix, monthly" asks to be believed; "9,99 € a month, 7 times since
+ * January" can be disagreed with.
+ *
+ * Nothing is created without a tap. Turning a guess into a template would put forecast
+ * money against safe-to-spend that nobody agreed to.
+ */
+function Noticed() {
+  const detected = useDetectedRecurring();
+  const create = useCreateRecurring();
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const found = (detected.data ?? []).filter((d) => !dismissed.has(d.label));
+
+  if (found.length === 0) return null;
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <SectionLabel>Frankly noticed</SectionLabel>
+      <Card className="flex flex-col gap-4">
+        <p className="text-[13.5px] leading-relaxed text-muted">
+          These look like they repeat, and aren't on your list. Adding one lets Frankly log it on
+          the day and count it in what's still to come.
+        </p>
+        {found.map((d) => (
+          <div
+            key={d.label}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-4 first:border-0 first:pt-0"
+          >
+            <div className="min-w-0">
+              <div className="truncate text-[14.5px] font-medium text-ink capitalize">
+                {d.label}
+              </div>
+              <div className="text-[12.5px] text-muted">
+                <Money cents={d.amount_cents} tone="muted" className="!text-[12.5px]" />{' '}
+                {CADENCE_WORD[d.cadence]} · <span className="num">{d.occurrences}</span> times since{' '}
+                {monthLabel(d.first_on)} · next around {shortDate(d.next_expected_on)}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                variant="secondary"
+                disabled={create.isPending}
+                onClick={() =>
+                  create.mutate({
+                    name: d.label.replace(/\b\w/g, (c) => c.toUpperCase()),
+                    kind: 'expense',
+                    amount_cents: d.amount_cents,
+                    cadence: d.cadence,
+                    // The next one it expects, not today: a template starting today would
+                    // materialise a charge that has not happened.
+                    start_on: d.next_expected_on,
+                    category_id: d.category_id,
+                    account_id: d.account_id,
+                  })
+                }
+              >
+                Add it
+              </Button>
+              <button
+                onClick={() => setDismissed((prev) => new Set(prev).add(d.label))}
+                aria-label={`Ignore ${d.label}`}
+                className="text-[13px] font-semibold text-muted hover:text-ink"
+              >
+                Not this
+              </button>
+            </div>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
+const CADENCE_WORD: Record<Cadence, string> = {
+  weekly: 'a week',
+  monthly: 'a month',
+  yearly: 'a year',
+};
+
+/** "14 Jun" — enough to recognise, short enough to sit inside a line of prose. */
+function shortDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
 }
 
 function Group({ label, items }: { label: string; items: RecurringItem[] }) {
