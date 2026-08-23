@@ -14,6 +14,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.deps import CurrentUser, DbSession, LedgerUpToDate, Today
 from app.models import Account, Category, Transaction
 from app.schemas import (
+    LabelSuggestion,
     TransactionCreate,
     TransactionOut,
     TransactionsPage,
@@ -119,6 +120,73 @@ def _filters(
         like = f"%{q}%"
         where.append(Transaction.description.ilike(like) | Transaction.merchant.ilike(like))
     return where
+
+
+#: Which kinds teach the category memory below. An allow-list, like every other
+#: direction filter in this codebase: `adjustment_up` and `adjustment_down` are the
+#: ledger admitting it drifted, and a reconciliation should not teach anything about
+#: where money goes. A transfer cannot carry a category at all — the CHECK forbids it —
+#: but naming the three that do keeps a fourth kind outside this by default.
+LEARNS_FROM = ("expense", "income", "refund")
+
+#: How many labels to hand back. The client holds the whole map and matches locally, so
+#: this is the only thing bounding that payload. Well past what a person types in a year.
+LABEL_LIMIT = 300
+
+
+@router.get("/labels", response_model=list[LabelSuggestion])
+def label_suggestions(user: CurrentUser, db: DbSession) -> list[LabelSuggestion]:
+    """What this user has filed under which category, by the label they typed.
+
+    Auto-categorisation without a model and without a rules table. `QuickAdd` has no
+    merchant field — it records one free-text description — so the label is that, or the
+    parsed merchant where a row has one.
+
+    **Derived, not stored**, for the same reason balances and net worth are: a stored
+    rule is a second copy of a fact the ledger already holds, and the two drift the first
+    time someone recategorises a transaction. This cannot drift, and it needed no
+    migration.
+
+    Ties go to the category used **most often**, then to the most recent. Frequency
+    first because a single mis-tap should not retrain the suggestion; recency second
+    because changing your mind should eventually win.
+
+    Route order matters: this must stay above any `/{tx_id}` GET, or "labels" would be
+    read as a transaction id. There is no such route today, which is why it is only a
+    comment.
+    """
+    label = func.lower(func.trim(func.coalesce(Transaction.merchant, Transaction.description)))
+    rows = db.execute(
+        select(
+            label.label("label"),
+            Transaction.category_id,
+            func.count().label("uses"),
+            func.max(Transaction.occurred_on).label("last_on"),
+        )
+        .where(
+            Transaction.user_id == user.id,
+            Transaction.category_id.is_not(None),
+            Transaction.kind.in_(LEARNS_FROM),
+            label != "",
+        )
+        .group_by(label, Transaction.category_id)
+    ).all()
+
+    # One row per label: most-used wins, then most recent.
+    best: dict[str, tuple[int, dt.date, uuid.UUID]] = {}
+    for text_label, category_id, uses, last_on in rows:
+        if category_id is None:  # pragma: no cover — excluded in the WHERE above
+            continue
+        candidate = (int(uses), last_on, category_id)
+        current = best.get(text_label)
+        if current is None or candidate[:2] > current[:2]:
+            best[text_label] = candidate
+
+    ranked = sorted(best.items(), key=lambda kv: (kv[1][1], kv[1][0]), reverse=True)
+    return [
+        LabelSuggestion(label=text_label, category_id=category_id, uses=uses)
+        for text_label, (uses, _last_on, category_id) in ranked[:LABEL_LIMIT]
+    ]
 
 
 @router.get("", response_model=TransactionsPage, dependencies=[LedgerUpToDate])

@@ -148,6 +148,15 @@ export interface TransactionsPage {
   has_more: boolean;
 }
 
+/** A label the user has typed before, and where they filed it. Read back out of the
+ *  ledger rather than stored as a rule, so it can never disagree with the transactions. */
+export interface LabelSuggestion {
+  /** Lower-cased and trimmed by the server; match against it in the same shape. */
+  label: string;
+  category_id: string;
+  uses: number;
+}
+
 export interface Notifications {
   weekly_digest: boolean;
   /** 0 = Monday, matching Python's `date.weekday()` and the server's CHECK. */

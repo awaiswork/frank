@@ -433,6 +433,23 @@ class TransactionOut(BaseModel):
     created_at: dt.datetime
 
 
+class LabelSuggestion(BaseModel):
+    """A label the user has typed before, and the category they filed it under.
+
+    Not a rule anyone wrote — it is read back out of the ledger, so it is always what
+    they actually did rather than what they once said they would do. Recategorise a
+    transaction and the suggestion moves with it; there is no second copy to go stale.
+
+    `uses` is sent so the client can be more cautious about a label seen once than about
+    one seen twenty times, and so nothing has to guess at how confident to be.
+    """
+
+    #: Lower-cased and trimmed. Matching is the client's job, and it needs a stable key.
+    label: str
+    category_id: uuid.UUID
+    uses: int
+
+
 class TransactionsPage(BaseModel):
     """One page of transactions, and enough to know it *is* one page.
 

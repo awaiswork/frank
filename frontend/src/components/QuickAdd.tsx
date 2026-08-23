@@ -4,6 +4,7 @@ import {
   useCategories,
   useCreateTransaction,
   useDeleteTransaction,
+  useLabelSuggestions,
   useTransactions,
 } from '../api/hooks';
 import type { Kind, TransactionKind } from '../api/types';
@@ -11,7 +12,7 @@ import type { CapturePrefill } from '../capture/CaptureContext';
 import { useAuth } from '../auth/useAuth';
 import { lastAccount, rememberAccount } from '../lib/lastAccount';
 import { categoryColor, categoryTint } from '../lib/categoryColor';
-import { rankCategories } from '../lib/categories';
+import { rankCategories, suggestCategory } from '../lib/categories';
 import { currentMonth, shiftDays, todayISO } from '../lib/date';
 import { useMoney } from '../lib/useMoney';
 import { useModal } from '../lib/useModal';
@@ -74,6 +75,7 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
   const categories = useCategories();
   const accounts = useAccounts();
   const transactions = useTransactions({ month: currentMonth() });
+  const labels = useLabelSuggestions();
   const create = useCreateTransaction();
   const remove = useDeleteTransaction();
   const coarse = useCoarsePointer();
@@ -82,7 +84,16 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
     prefill?.amountCents != null ? String(prefill.amountCents / 100).replace('.', ',') : '',
   );
   const [kind, setKind] = useState<TransactionKind>(prefill?.kind ?? 'expense');
-  const [categoryId, setCategoryId] = useState<string | null>(prefill?.categoryId ?? null);
+  // Only what the user actually tapped, exactly like `pickedAccount` below. The
+  // category in force is derived, so a remembered one can appear as they type without
+  // an effect racing the query — and, crucially, without ever overwriting a choice.
+  // Three states, not two. `undefined` is "the user has not said", `null` is "the user
+  // said none", and a string is a choice. Collapsing the first two makes a suggested
+  // chip impossible to turn off: tapping clears the pick, the suggestion fills the gap
+  // again, and the chip stays lit however many times you tap it.
+  const [pickedCategory, setPickedCategory] = useState<string | null | undefined>(
+    prefill?.categoryId,
+  );
   // Only what the user actually tapped. The account in force is derived below, so
   // there is no effect racing the accounts query to seed it.
   const [pickedAccount, setPickedAccount] = useState<string | null>(prefill?.accountId ?? null);
@@ -116,7 +127,7 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
   function reset() {
     setAmount('');
     setDescription('');
-    setCategoryId(null);
+    setPickedCategory(undefined);
     setOccurredOn(todayISO());
     setError(null);
     setLogged(null);
@@ -151,6 +162,18 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
   // Derived rather than seeded in an effect: the accounts arrive after first paint,
   // and an effect that writes state would render one frame with nothing selected.
   // null here means the user has no accounts at all, which stays a valid way to log.
+  // What this label was filed under last time, if there is an unambiguous answer.
+  // Read out of the ledger rather than stored as a rule — see `suggestCategory`.
+  const remembered = useMemo(
+    () => suggestCategory(description, labels.data ?? [], ranked),
+    [description, labels.data, ranked],
+  );
+  // The user's tap always wins; the suggestion only fills the gap before there is one.
+  // A suggestion that could overwrite a deliberate choice would be worse than none: the
+  // wrong category is a real figure on a real chart, entered without anyone noticing.
+  const categoryId =
+    pickedCategory !== undefined ? pickedCategory : kind === 'transfer' ? null : remembered;
+
   const accountId = useMemo(() => {
     if (pickedAccount && openAccounts.some((a) => a.id === pickedAccount)) return pickedAccount;
     if (!openAccounts.length) return null;
@@ -271,7 +294,7 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
                       type="button"
                       onClick={() => {
                         setKind(k);
-                        setCategoryId(null);
+                        setPickedCategory(undefined);
                       }}
                       className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold capitalize transition-colors ${
                         kind === k ? 'bg-surface text-ink' : 'text-muted hover:text-ink-2'
@@ -440,6 +463,20 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
               {/* Categories — one tap, most-used first. Absent for a transfer: a
                   category is how spend reaches a budget, and moving your own money
                   between accounts is not spend. The DB constraint agrees. */}
+              {/* Says where a pre-selected chip came from. A category that highlights
+                  itself while you type reads as a bug unless something explains it —
+                  and "from last time" also makes clear it is a default to change, not
+                  a decision already taken. */}
+              {kind !== 'transfer' && pickedCategory === undefined && categoryId && (
+                <p className="px-4 pb-2 text-[12.5px] text-muted">
+                  Filed under{' '}
+                  <span className="font-semibold text-ink-2">
+                    {ranked.find((c) => c.id === categoryId)?.name}
+                  </span>{' '}
+                  last time — tap to change.
+                </p>
+              )}
+
               {kind !== 'transfer' && (
                 <div className="flex flex-wrap gap-2 px-4 pb-4">
                   {visible.map((c) => {
@@ -448,7 +485,7 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
                       <button
                         key={c.id}
                         type="button"
-                        onClick={() => setCategoryId(on ? null : c.id)}
+                        onClick={() => setPickedCategory(on ? null : c.id)}
                         className={`flex items-center gap-2 rounded-full border px-3 py-2 text-[13.5px] font-medium transition-colors ${
                           on ? 'text-ink' : 'border-line-2 text-ink-2 hover:text-ink'
                         }`}

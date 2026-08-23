@@ -23,6 +23,7 @@ import type {
   Features,
   Goal,
   InsightsSummary,
+  LabelSuggestion,
   LendPayload,
   NetWorth,
   NlDraft,
@@ -186,6 +187,22 @@ export function useDeleteCategory() {
     mutationFn: ({ id, into }: { id: string; into?: string }) =>
       apiFetch<void>(`/categories/${id}${into ? `?into=${into}` : ''}`, { method: 'DELETE' }),
     onSuccess: () => categoryChanged(client),
+  });
+}
+
+/**
+ * What this user has filed under which category, by the label they typed.
+ *
+ * Fetched once and matched locally: the alternative is a request per keystroke while
+ * someone types a description, which is a lot of round-trips to save one tap. The map is
+ * capped server-side, and it is only invalidated when money changes, so it costs one
+ * request per session in practice.
+ */
+export function useLabelSuggestions() {
+  return useQuery({
+    queryKey: ['transactions', 'labels'],
+    queryFn: () => apiFetch<LabelSuggestion[]>('/transactions/labels'),
+    staleTime: 5 * 60 * 1000,
   });
 }
 
