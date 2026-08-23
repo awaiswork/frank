@@ -7,7 +7,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import { apiFetch, json } from './client';
+import { apiFetch, apiFetchBlob, json } from './client';
 import type {
   Account,
   AccountCreate,
@@ -206,6 +206,38 @@ export function useLabelSuggestions() {
     queryKey: ['transactions', 'labels'],
     queryFn: () => apiFetch<LabelSuggestion[]>('/transactions/labels'),
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+/**
+ * Everything on file, as a file.
+ *
+ * Not a `useQuery`: it runs on a click and its result is a download, not something a
+ * screen renders. Caching a copy of someone's entire ledger in memory to show a button
+ * would be the wrong shape twice over.
+ */
+export async function downloadExport(): Promise<void> {
+  const blob = await apiFetchBlob('/export');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `frankly-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Delete the *user's* account — not a bank account, which is `useDeleteAccount` above.
+ * Confirmed by typing the address.
+ *
+ * No cache invalidation on success: there is nothing left to invalidate, and the caller
+ * signs out immediately. Refetching would fire a round of 401s on the way to the login
+ * screen.
+ */
+export function useDeleteMyAccount() {
+  return useMutation({
+    mutationFn: (email: string) =>
+      apiFetch<void>('/me', { method: 'DELETE', body: json({ email }) }),
   });
 }
 

@@ -2,9 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import {
+  downloadExport,
   fetchAllTransactions,
   useCategories,
   useCreateCategory,
+  useDeleteMyAccount,
   useDeleteCategory,
   useFeatures,
   useNotifications,
@@ -77,6 +79,10 @@ export function Settings() {
               Replay setup
             </Button>
           </Row>
+          <div className="h-px bg-line" />
+          <FullExportRow />
+          <div className="h-px bg-line" />
+          <DeleteAccountRow email={user?.email ?? ''} onDeleted={logout} />
         </Card>
       </Block>
 
@@ -783,6 +789,118 @@ function RemoveCategory({
           {remove.error instanceof ApiError
             ? remove.error.message
             : "Couldn't remove it — try again."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Everything on file, as one file.
+ *
+ * The export beside it is one month of transactions — a report, useful for a spreadsheet
+ * and useless for leaving. This is the whole ledger: accounts, budgets, goals, assets,
+ * schedules, every transaction. Holding somebody's financial history is only defensible
+ * if they can take it with them.
+ */
+function FullExportRow() {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <Row
+      label="Download everything"
+      hint={
+        failed
+          ? "Couldn't build the file — nothing was downloaded. Try again."
+          : 'Every account, transaction, budget, goal and schedule, as JSON.'
+      }
+    >
+      <Button
+        variant="secondary"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setFailed(false);
+          downloadExport()
+            .catch(() => setFailed(true))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? 'Preparing…' : 'Download'}
+      </Button>
+    </Row>
+  );
+}
+
+/**
+ * Close the account for good.
+ *
+ * Confirmed by typing the address rather than the password, because a Google sign-in has
+ * no password and locking those people out of deleting their own account would be the app
+ * keeping data because somebody could not phrase the request. The bearer token already
+ * proved who this is; what the typing adds is deliberateness.
+ *
+ * The consequences are spelled out before the field appears, not after. A confirmation
+ * that explains itself only once you have committed to it is theatre.
+ */
+function DeleteAccountRow({ email, onDeleted }: { email: string; onDeleted: () => void }) {
+  const remove = useDeleteMyAccount();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const matches = typed.trim().toLowerCase() === email.trim().toLowerCase() && email !== '';
+
+  if (!open) {
+    return (
+      <Row label="Delete account" hint="Removes everything, permanently. There's no undo.">
+        <Button variant="secondary" onClick={() => setOpen(true)}>
+          Delete
+        </Button>
+      </Row>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="text-[15px] font-semibold text-ink">Delete this account?</div>
+      <p className="text-[13.5px] leading-relaxed text-muted">
+        Every transaction, account, budget, goal, asset and schedule goes with it, along with your
+        sign-in. It cannot be undone and there is no grace period. Download everything first if you
+        might want it.
+      </p>
+      <label className="flex flex-col gap-1.5 text-[13px] text-muted">
+        Type <span className="font-semibold text-ink-2">{email}</span> to confirm
+        <TextInput
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          aria-label="Confirm your email address"
+          autoComplete="off"
+        />
+      </label>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Button
+          type="button"
+          disabled={!matches || remove.isPending}
+          onClick={() => remove.mutate(typed.trim(), { onSuccess: onDeleted })}
+        >
+          {remove.isPending ? 'Deleting…' : 'Delete for good'}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            setOpen(false);
+            setTyped('');
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+      {remove.isError && (
+        <p className="text-[13px] text-over">
+          {remove.error instanceof ApiError
+            ? remove.error.message
+            : "Couldn't delete it — try again."}
         </p>
       )}
     </div>
