@@ -1,11 +1,16 @@
 import { useMemo, useState } from 'react';
-import { useAccounts, useCategories, useDeleteTransaction, useTransactions } from '../api/hooks';
+import {
+  useAccounts,
+  useCategories,
+  useDeleteTransaction,
+  useTransactionPages,
+} from '../api/hooks';
 import type { Category, Transaction } from '../api/types';
 import { useCapture } from '../capture/useCapture';
 import { CategoryAvatar } from '../components/CategoryAvatar';
 import { AiBadge } from '../components/bits';
 import { Money } from '../components/Money';
-import { Card } from '../components/ui';
+import { Button, Card } from '../components/ui';
 import { currentMonth, monthLabel, shiftMonth } from '../lib/date';
 import { dayNet } from '../lib/net';
 import { useMoney } from '../lib/useMoney';
@@ -35,11 +40,19 @@ export function Transactions() {
     () => new Map((accounts.data?.accounts ?? []).map((a) => [a.id, a.name])),
     [accounts.data],
   );
-  const transactions = useTransactions({
+  const transactions = useTransactionPages({
     month,
     q: q.trim() || undefined,
     categoryId: categoryId ?? undefined,
   });
+  // Every page fetched so far, and what the server says the month actually holds. The
+  // two are separate on purpose: `loaded.length` is what is on screen and `total` is
+  // what exists, and the whole bug this replaced was treating the first for the second.
+  const loaded = useMemo(
+    () => transactions.data?.pages.flatMap((p) => p.items) ?? [],
+    [transactions.data],
+  );
+  const total = transactions.data?.pages[0]?.total ?? 0;
 
   const catById = useMemo(() => {
     const map = new Map<string, Category>();
@@ -49,13 +62,13 @@ export function Transactions() {
 
   const groups = useMemo(() => {
     const map = new Map<string, Transaction[]>();
-    for (const t of transactions.data ?? []) {
+    for (const t of loaded) {
       const arr = map.get(t.occurred_on) ?? [];
       arr.push(t);
       map.set(t.occurred_on, arr);
     }
     return [...map.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
-  }, [transactions.data]);
+  }, [loaded]);
 
   const expenseCats = (categories.data ?? []).filter((c) => c.kind === 'expense');
 
@@ -161,6 +174,27 @@ export function Transactions() {
               </div>
             );
           })}
+          {/* What is on screen, and what there is. The list used to end here with no
+              hint that it had stopped short — fifty entries and a clean bottom edge read
+              as a finished month. Saying both numbers costs one line and removes the
+              only way this screen could mislead. */}
+          <div className="flex flex-col items-center gap-3 pt-1 pb-2">
+            <p className="text-[13px] text-muted">
+              Showing <span className="num">{loaded.length}</span> of{' '}
+              <span className="num">{total}</span>
+              {total === 1 ? ' entry' : ' entries'}
+              {` in ${monthLabel(month)}`}.
+            </p>
+            {transactions.hasNextPage && (
+              <Button
+                variant="secondary"
+                onClick={() => void transactions.fetchNextPage()}
+                disabled={transactions.isFetchingNextPage}
+              >
+                {transactions.isFetchingNextPage ? 'Loading…' : 'Show more'}
+              </Button>
+            )}
+          </div>
         </div>
       )}
     </section>

@@ -317,11 +317,11 @@ def test_editing_a_template_leaves_generated_rows_alone(client: TestClient) -> N
         },
     ).json()
 
-    before = client.get("/transactions", headers=_h(token)).json()
+    before = client.get("/transactions", headers=_h(token)).json()["items"]
     assert before and all(t["amount_cents"] == 800_00 for t in before)
 
     client.patch(f"/recurring/{made['id']}", headers=_h(token), json={"amount_cents": 900_00})
-    after = client.get("/transactions", headers=_h(token)).json()
+    after = client.get("/transactions", headers=_h(token)).json()["items"]
     assert [t["amount_cents"] for t in after] == [t["amount_cents"] for t in before]
 
 
@@ -337,11 +337,11 @@ def test_deleting_a_template_keeps_the_money_that_moved(client: TestClient) -> N
             "start_on": "2026-01-01",
         },
     ).json()
-    generated = client.get("/transactions", headers=_h(token)).json()
+    generated = client.get("/transactions", headers=_h(token)).json()["items"]
     assert generated
 
     assert client.delete(f"/recurring/{made['id']}", headers=_h(token)).status_code == 204
-    after = client.get("/transactions", headers=_h(token)).json()
+    after = client.get("/transactions", headers=_h(token)).json()["items"]
     assert len(after) == len(generated)
     assert all(t["recurring_template_id"] is None for t in after)
 

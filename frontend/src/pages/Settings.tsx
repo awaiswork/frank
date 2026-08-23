@@ -5,6 +5,7 @@ import {
   useCategories,
   useFeatures,
   useNotifications,
+  fetchAllTransactions,
   useTransactions,
   useUpdateMe,
   useUpdateNotifications,
@@ -479,29 +480,61 @@ function CategoryRow({ category, last }: { category: Category; last: boolean }) 
   );
 }
 
+/**
+ * Export the month — all of it.
+ *
+ * This read the transactions list's first page and wrote those rows to a CSV under the
+ * label "N transactions in August". Both halves were drawn from the same truncated
+ * array, so they agreed with each other and disagreed with the month: a busy month
+ * exported its most recent fifty entries and said fifty was the number.
+ *
+ * The count now comes from the server's `total` and the rows are fetched page by page on
+ * the click. Fetching on the click rather than on render keeps the settings screen from
+ * pulling a whole month it will probably never export.
+ */
 function ExportRow() {
   const money = useMoney();
   const month = currentMonth();
-  const transactions = useTransactions({ month });
+  const page = useTransactions({ month });
   const categories = useCategories();
-  const rows = transactions.data ?? [];
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const total = page.data?.total ?? 0;
 
-  function exportCsv() {
-    const names = new Map((categories.data ?? []).map((c) => [c.id, c.name]));
-    const csv = toCsv(rows, names, money.code);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `frankly-${month}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function exportCsv() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const { rows } = await fetchAllTransactions({ month });
+      const names = new Map((categories.data ?? []).map((c) => [c.id, c.name]));
+      const csv = toCsv(rows, names, money.code);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `frankly-${month}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // A half-written CSV is worse than none: it would look complete. Say nothing was
+      // written rather than hand over a file that quietly stops partway.
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <Row label="Export this month" hint={`${rows.length} transactions in ${monthLabel(month)}.`}>
-      <Button variant="secondary" disabled={rows.length === 0} onClick={exportCsv}>
-        Export CSV
+    <Row
+      label="Export this month"
+      hint={
+        failed
+          ? "Couldn't fetch the whole month — nothing was downloaded. Try again."
+          : `${total} ${total === 1 ? 'transaction' : 'transactions'} in ${monthLabel(month)}.`
+      }
+    >
+      <Button variant="secondary" disabled={total === 0 || busy} onClick={() => void exportCsv()}>
+        {busy ? 'Preparing…' : 'Export CSV'}
       </Button>
     </Row>
   );

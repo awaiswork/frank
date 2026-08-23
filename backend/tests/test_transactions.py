@@ -37,16 +37,17 @@ def test_create_list_update_delete(client: TestClient) -> None:
 
     listed = client.get("/transactions?month=2026-06", headers=h)
     assert listed.status_code == 200
-    assert len(listed.json()) == 1
+    assert listed.json()["total"] == 1
+    assert len(listed.json()["items"]) == 1
 
-    assert client.get("/transactions?month=2026-05", headers=h).json() == []
+    assert client.get("/transactions?month=2026-05", headers=h).json()["items"] == []
 
     patched = client.patch(f"/transactions/{tx_id}", headers=h, json={"amount_cents": 1300})
     assert patched.status_code == 200
     assert patched.json()["amount_cents"] == 1300
 
     assert client.delete(f"/transactions/{tx_id}", headers=h).status_code == 204
-    assert client.get("/transactions?month=2026-06", headers=h).json() == []
+    assert client.get("/transactions?month=2026-06", headers=h).json()["items"] == []
 
 
 def test_amount_must_be_positive(client: TestClient) -> None:
@@ -82,8 +83,8 @@ def test_search_filters_by_description_and_merchant(client: TestClient) -> None:
     )
     res = client.get("/transactions?q=coffee", headers=h)
     assert res.status_code == 200
-    assert len(res.json()) == 1
-    assert res.json()[0]["description"] == "Coffee"
+    assert len(res.json()["items"]) == 1
+    assert res.json()["items"][0]["description"] == "Coffee"
 
 
 def test_unknown_category_rejected(client: TestClient) -> None:

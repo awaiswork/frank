@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.deps import CurrentUser, DbSession, LedgerUpToDate, Today
 from app.models import Account, Category, Transaction
-from app.schemas import TransactionCreate, TransactionOut, TransactionUpdate
+from app.schemas import (
+    TransactionCreate,
+    TransactionOut,
+    TransactionsPage,
+    TransactionUpdate,
+)
 from app.services.aggregates import month_bounds, parse_month
 from app.services.money import NoRate, in_base
 
@@ -89,7 +96,32 @@ def _require_transfer_shape(
         )
 
 
-@router.get("", response_model=list[TransactionOut], dependencies=[LedgerUpToDate])
+def _filters(
+    user: CurrentUser,
+    today: dt.date,
+    month: str | None,
+    category_id: uuid.UUID | None,
+    q: str | None,
+) -> list[ColumnElement[bool]]:
+    """The WHERE clauses, built once so the page and its count cannot disagree.
+
+    They were inline in the query and there was only one query. A `total` counted with
+    even slightly different filters would be worse than no total at all — it would put a
+    precise wrong number under a list that looked right.
+    """
+    where: list[ColumnElement[bool]] = [Transaction.user_id == user.id]
+    if month is not None:
+        start, end = month_bounds(parse_month(month, today=today))
+        where += [Transaction.occurred_on >= start, Transaction.occurred_on < end]
+    if category_id is not None:
+        where.append(Transaction.category_id == category_id)
+    if q:
+        like = f"%{q}%"
+        where.append(Transaction.description.ilike(like) | Transaction.merchant.ilike(like))
+    return where
+
+
+@router.get("", response_model=TransactionsPage, dependencies=[LedgerUpToDate])
 def list_transactions(
     user: CurrentUser,
     db: DbSession,
@@ -98,22 +130,27 @@ def list_transactions(
     category_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
-) -> list[Transaction]:
-    stmt = select(Transaction).where(Transaction.user_id == user.id)
-    if month is not None:
-        start, end = month_bounds(parse_month(month, today=today))
-        stmt = stmt.where(Transaction.occurred_on >= start, Transaction.occurred_on < end)
-    if category_id is not None:
-        stmt = stmt.where(Transaction.category_id == category_id)
-    if q:
-        like = f"%{q}%"
-        stmt = stmt.where(Transaction.description.ilike(like) | Transaction.merchant.ilike(like))
-    stmt = (
-        stmt.order_by(Transaction.occurred_on.desc(), Transaction.created_at.desc())
-        .limit(PAGE_SIZE)
-        .offset((page - 1) * PAGE_SIZE)
+) -> TransactionsPage:
+    """One page, plus how much there is. See `TransactionsPage` for why the count."""
+    where = _filters(user, today, month, category_id, q)
+    total = int(db.scalar(select(func.count()).select_from(Transaction).where(*where)) or 0)
+    offset = (page - 1) * PAGE_SIZE
+    items = list(
+        db.scalars(
+            select(Transaction)
+            .where(*where)
+            .order_by(Transaction.occurred_on.desc(), Transaction.created_at.desc())
+            .limit(PAGE_SIZE)
+            .offset(offset)
+        )
     )
-    return list(db.scalars(stmt))
+    return TransactionsPage(
+        items=[TransactionOut.model_validate(t) for t in items],
+        total=total,
+        page=page,
+        page_size=PAGE_SIZE,
+        has_more=offset + len(items) < total,
+    )
 
 
 @router.post("", response_model=TransactionOut, status_code=status.HTTP_201_CREATED)

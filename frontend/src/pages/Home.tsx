@@ -37,7 +37,7 @@ export function Home() {
   const monthName = today.toLocaleDateString('en-GB', { month: 'long' });
   const perDay = safe && daysLeft > 0 ? Math.max(0, safe.safe_to_spend_cents) / daysLeft : 0;
 
-  const recent = (transactions.data ?? []).slice(0, 5);
+  const recent = (transactions.data?.items ?? []).slice(0, 5);
 
   return (
     <div className="animate-fade-up flex flex-col gap-[18px]">
