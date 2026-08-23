@@ -34,7 +34,7 @@ export function Insight() {
     const before = spend.slice(0, i).reduce((a, x) => a + frac(x.spent_cents), 0);
     const f = frac(s.spent_cents);
     return {
-      color: categoryColor(s.category_name),
+      color: categoryColor(s.category_name, s.color),
       dash: `${f * CIRC} ${CIRC - f * CIRC}`,
       offset: -before * CIRC,
     };
@@ -115,7 +115,7 @@ export function Insight() {
                   <div key={s.category_id ?? 'unc'} className="flex items-center gap-2.5">
                     <span
                       className="h-[9px] w-[9px] shrink-0 rounded-full"
-                      style={{ background: categoryColor(s.category_name) }}
+                      style={{ background: categoryColor(s.category_name, s.color) }}
                     />
                     <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink-2">
                       {s.category_name ?? 'Uncategorised'}

@@ -455,15 +455,15 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
                         style={
                           on
                             ? {
-                                borderColor: categoryColor(c.name),
-                                background: categoryTint(c.name),
+                                borderColor: categoryColor(c.name, c.color),
+                                background: categoryTint(c.name, c.color),
                               }
                             : undefined
                         }
                       >
                         <span
                           className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ background: categoryColor(c.name) }}
+                          style={{ background: categoryColor(c.name, c.color) }}
                         />
                         {c.name}
                       </button>

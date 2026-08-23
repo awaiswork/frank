@@ -135,7 +135,7 @@ function BudgetRow({
         <div className="flex items-center gap-2.5 text-[15px] font-semibold whitespace-nowrap">
           <span
             className="h-2.5 w-2.5 shrink-0 rounded-full"
-            style={{ background: categoryColor(category.name) }}
+            style={{ background: categoryColor(category.name, category.color) }}
           />
           {category.name}
         </div>

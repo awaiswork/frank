@@ -2,19 +2,23 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import {
+  fetchAllTransactions,
   useCategories,
+  useCreateCategory,
+  useDeleteCategory,
   useFeatures,
   useNotifications,
-  fetchAllTransactions,
   useTransactions,
+  useUpdateCategory,
   useUpdateMe,
   useUpdateNotifications,
 } from '../api/hooks';
-import type { Category, Transaction, User } from '../api/types';
+import type { Category, Kind, Transaction, User } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { CategoryAvatar } from '../components/CategoryAvatar';
 import { ComingSoonBadge } from '../components/bits';
 import { Button, Card, SectionLabel, TextInput } from '../components/ui';
+import { CATEGORY_PALETTE } from '../lib/categoryColor';
 import { currentMonth, monthLabel } from '../lib/date';
 import { currencyMark, SUPPORTED_CURRENCIES } from '../lib/money';
 import { useMoney } from '../lib/useMoney';
@@ -22,7 +26,6 @@ import { useMoney } from '../lib/useMoney';
 export function Settings() {
   const { user, setUser, logout, logoutEverywhere } = useAuth();
   const [endingAll, setEndingAll] = useState(false);
-  const categories = useCategories();
   const navigate = useNavigate();
 
   return (
@@ -59,15 +62,7 @@ export function Settings() {
       </Block>
 
       <Block label="Categories">
-        <Card className="p-0">
-          {categories.data?.length ? (
-            categories.data.map((c, i) => (
-              <CategoryRow key={c.id} category={c} last={i === categories.data!.length - 1} />
-            ))
-          ) : (
-            <p className="px-5 py-6 text-[14px] text-muted">Loading your categories…</p>
-          )}
-        </Card>
+        <CategoriesCard />
       </Block>
 
       <Block label="Your data">
@@ -468,14 +463,325 @@ function IncomeRow({
   );
 }
 
-function CategoryRow({ category, last }: { category: Category; last: boolean }) {
+/**
+ * The category list, editable.
+ *
+ * It was read-only, with a docstring saying custom categories were out of scope — and
+ * because budgets are keyed on a category, that made the seven seeded ones the only
+ * things anyone could ever budget for.
+ *
+ * Deleting is the part that needed care. It is not a no-op: transactions and recurring
+ * templates keep their money and lose their category, and budgets for it go entirely.
+ * That is right — a limit on a category that no longer exists is not a limit on anything
+ * — but it is invisible from a button, so the counts come down from the server and the
+ * confirmation states them. Merging is offered alongside, because two names for one
+ * thing is the normal way a list goes wrong and the fix should move the history rather
+ * than strip it.
+ */
+function CategoriesCard() {
+  const categories = useCategories();
+  const [adding, setAdding] = useState(false);
+  const rows = categories.data ?? [];
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Card className="p-0">
+        {categories.isLoading ? (
+          <p className="px-5 py-6 text-[14px] text-muted">Loading your categories…</p>
+        ) : rows.length ? (
+          rows.map((c, i) => (
+            <CategoryRow key={c.id} category={c} siblings={rows} last={i === rows.length - 1} />
+          ))
+        ) : (
+          <p className="px-5 py-6 text-[14px] text-muted">No categories yet.</p>
+        )}
+      </Card>
+      {adding ? (
+        <NewCategory onDone={() => setAdding(false)} />
+      ) : (
+        <Button variant="secondary" onClick={() => setAdding(true)}>
+          Add a category
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ColorPicker({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange: (color: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {CATEGORY_PALETTE.map((hex) => (
+        <button
+          key={hex}
+          type="button"
+          aria-label={`Colour ${hex}`}
+          aria-pressed={value?.toLowerCase() === hex.toLowerCase()}
+          onClick={() => onChange(hex)}
+          className="h-7 w-7 rounded-full border-2 transition"
+          style={{
+            background: hex,
+            borderColor: value?.toLowerCase() === hex.toLowerCase() ? 'var(--ink)' : 'transparent',
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function NewCategory({ onDone }: { onDone: () => void }) {
+  const create = useCreateCategory();
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<Kind>('expense');
+  const [color, setColor] = useState<string>(CATEGORY_PALETTE[0]);
+
+  function save(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    create.mutate({ name: name.trim(), kind, color }, { onSuccess: onDone });
+  }
+
+  return (
+    <Card>
+      <form onSubmit={save} className="flex flex-col gap-3">
+        <div className="text-[15px] font-semibold text-ink">New category</div>
+        <TextInput
+          autoFocus
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Childcare"
+          aria-label="Category name"
+          maxLength={40}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          {(['expense', 'income'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKind(k)}
+              aria-pressed={kind === k}
+              className={`h-9 rounded-full border px-3.5 text-[13.5px] font-semibold capitalize ${
+                kind === k ? 'border-ink bg-ink text-paper' : 'border-line-2 bg-surface text-ink-2'
+              }`}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+        <ColorPicker value={color} onChange={setColor} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button type="submit" disabled={!name.trim() || create.isPending}>
+            {create.isPending ? 'Adding…' : 'Add'}
+          </Button>
+          <Button type="button" variant="ghost" onClick={onDone}>
+            Cancel
+          </Button>
+        </div>
+        {create.isError && (
+          <p className="text-[13px] text-over">
+            {create.error instanceof ApiError
+              ? create.error.message
+              : "Couldn't add it — try again."}
+          </p>
+        )}
+      </form>
+    </Card>
+  );
+}
+
+function CategoryRow({
+  category,
+  siblings,
+  last,
+}: {
+  category: Category;
+  siblings: Category[];
+  last: boolean;
+}) {
+  const [mode, setMode] = useState<'view' | 'edit' | 'remove'>('view');
+
+  if (mode === 'edit') return <EditCategory category={category} onDone={() => setMode('view')} />;
+  if (mode === 'remove') {
+    return (
+      <RemoveCategory category={category} siblings={siblings} onDone={() => setMode('view')} />
+    );
+  }
+
+  const filed = category.transaction_count + category.budget_count + category.recurring_count;
+
   return (
     <div className={`flex items-center gap-3 px-5 py-3.5 ${last ? '' : 'border-b border-line'}`}>
-      <CategoryAvatar initial={category.name.charAt(0)} category={category.name} size={34} />
-      <span className="flex-1 text-[14.5px] font-medium text-ink">{category.name}</span>
+      <CategoryAvatar
+        initial={category.name.charAt(0)}
+        category={category.name}
+        color={category.color}
+        size={34}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[14.5px] font-medium text-ink">{category.name}</div>
+        {filed > 0 && (
+          <div className="text-[12.5px] text-muted">
+            {category.transaction_count > 0 && (
+              <>
+                {category.transaction_count}{' '}
+                {category.transaction_count === 1 ? 'entry' : 'entries'}
+              </>
+            )}
+            {category.transaction_count > 0 && category.budget_count > 0 && ' · '}
+            {category.budget_count > 0 && <>budgeted</>}
+          </div>
+        )}
+      </div>
       <span className="rounded-full bg-inset px-2.5 py-1 text-[11.5px] font-semibold tracking-[0.06em] text-muted uppercase">
         {category.kind}
       </span>
+      <button
+        onClick={() => setMode('edit')}
+        aria-label={`Edit ${category.name}`}
+        className="text-[13px] font-semibold text-muted hover:text-ink"
+      >
+        Edit
+      </button>
+      <button
+        onClick={() => setMode('remove')}
+        aria-label={`Remove ${category.name}`}
+        className="text-[13px] font-semibold text-muted hover:text-over"
+      >
+        Remove
+      </button>
+    </div>
+  );
+}
+
+function EditCategory({ category, onDone }: { category: Category; onDone: () => void }) {
+  const update = useUpdateCategory();
+  const [name, setName] = useState(category.name);
+  const [color, setColor] = useState<string | null>(category.color);
+
+  function save(e: FormEvent) {
+    e.preventDefault();
+    update.mutate({ id: category.id, name: name.trim(), color }, { onSuccess: onDone });
+  }
+
+  return (
+    <form onSubmit={save} className="flex flex-col gap-3 border-b border-line px-5 py-4">
+      <TextInput
+        autoFocus
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        aria-label={`Rename ${category.name}`}
+        maxLength={40}
+      />
+      <ColorPicker value={color} onChange={setColor} />
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Button type="submit" disabled={!name.trim() || update.isPending}>
+          {update.isPending ? 'Saving…' : 'Save'}
+        </Button>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+      {update.isError && (
+        <p className="text-[13px] text-over">
+          {update.error instanceof ApiError ? update.error.message : "Couldn't save — try again."}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/**
+ * Remove, or merge into another.
+ *
+ * The copy states the counts because the deletion is not reversible and not visible: the
+ * spending survives and becomes uncategorised, which is a change to every chart that
+ * groups by category. Merging is the option most people actually want, so it sits here
+ * rather than behind a separate flow — and it is only offered against categories of the
+ * same kind, because the alternative files spending under income.
+ */
+function RemoveCategory({
+  category,
+  siblings,
+  onDone,
+}: {
+  category: Category;
+  siblings: Category[];
+  onDone: () => void;
+}) {
+  const remove = useDeleteCategory();
+  const targets = siblings.filter((c) => c.id !== category.id && c.kind === category.kind);
+  const [into, setInto] = useState('');
+
+  const consequences: string[] = [];
+  if (category.transaction_count > 0) {
+    consequences.push(
+      `${category.transaction_count} ${category.transaction_count === 1 ? 'entry keeps its amount and loses its category' : 'entries keep their amounts and lose their category'}`,
+    );
+  }
+  if (category.budget_count > 0) {
+    consequences.push(
+      `${category.budget_count} ${category.budget_count === 1 ? 'budget is' : 'budgets are'} removed`,
+    );
+  }
+  if (category.recurring_count > 0) {
+    consequences.push(
+      `${category.recurring_count} recurring ${category.recurring_count === 1 ? 'item loses its category' : 'items lose their category'}`,
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 border-b border-line px-5 py-4">
+      <div className="text-[14.5px] font-semibold text-ink">Remove {category.name}?</div>
+      <p className="text-[13.5px] leading-relaxed text-muted">
+        {into
+          ? `Everything filed under ${category.name} moves to ${targets.find((t) => t.id === into)?.name}. Budgets for the same month are added together.`
+          : consequences.length > 0
+            ? `${consequences.join('. ')}. Nothing is deleted except the category itself.`
+            : 'Nothing is filed under it, so nothing else changes.'}
+      </p>
+      {targets.length > 0 && (
+        <label className="flex flex-col gap-1.5 text-[13px] text-muted">
+          Move everything to
+          <select
+            value={into}
+            onChange={(e) => setInto(e.target.value)}
+            className="h-11 rounded-input border border-line-2 bg-field px-3 text-[15px] text-ink"
+          >
+            <option value="">Nothing — just remove it</option>
+            {targets.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Button
+          type="button"
+          disabled={remove.isPending}
+          onClick={() =>
+            remove.mutate({ id: category.id, into: into || undefined }, { onSuccess: onDone })
+          }
+        >
+          {remove.isPending ? 'Removing…' : into ? 'Merge' : 'Remove'}
+        </Button>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+      {remove.isError && (
+        <p className="text-[13px] text-over">
+          {remove.error instanceof ApiError
+            ? remove.error.message
+            : "Couldn't remove it — try again."}
+        </p>
+      )}
     </div>
   );
 }

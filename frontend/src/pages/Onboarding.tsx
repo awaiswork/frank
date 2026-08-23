@@ -141,8 +141,8 @@ export function Onboarding() {
                         <span
                           className="grid h-5 w-5 place-items-center rounded-md border-2 transition-colors"
                           style={{
-                            borderColor: on ? categoryColor(c.name) : 'var(--line-2)',
-                            background: on ? categoryColor(c.name) : 'transparent',
+                            borderColor: on ? categoryColor(c.name, c.color) : 'var(--line-2)',
+                            background: on ? categoryColor(c.name, c.color) : 'transparent',
                           }}
                         >
                           {on && (

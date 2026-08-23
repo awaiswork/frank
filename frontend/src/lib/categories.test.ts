@@ -7,6 +7,9 @@ const cat = (id: string, name: string, kind: Kind = 'expense'): Category => ({
   name,
   kind,
   color: null,
+  transaction_count: 0,
+  budget_count: 0,
+  recurring_count: 0,
 });
 
 const tx = (categoryId: string | null, kind: Kind = 'expense'): Transaction => ({
