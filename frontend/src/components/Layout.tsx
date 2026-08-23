@@ -3,6 +3,7 @@ import { Navigate, NavLink, Outlet } from 'react-router-dom';
 import { useFeatures } from '../api/hooks';
 import { useAuth } from '../auth/useAuth';
 import { CaptureContext, type CapturePrefill } from '../capture/CaptureContext';
+import { useOnline } from '../lib/pwa';
 import { hasOnboarded } from '../lib/onboarding';
 import { useModal } from '../lib/useModal';
 import { AmbientField } from './AmbientField';
@@ -179,6 +180,28 @@ function NavItem({
         </span>
       )}
     </NavLink>
+  );
+}
+
+/**
+ * Says the connection is gone, above whatever the screen managed to load.
+ *
+ * The app caches its shell but never its data (`public/sw.js`), so offline it opens
+ * instantly and then has nothing to show. Without this line that reads as "no money" —
+ * empty lists, blank figures — which is a claim, and a false one. Saying why is the
+ * difference between a screen that is honest and one that is merely wrong.
+ */
+function OfflineBanner() {
+  const online = useOnline();
+  if (online) return null;
+  return (
+    <div
+      role="status"
+      className="mb-4 rounded-[12px] border border-line-2 bg-inset px-4 py-3 text-[13.5px] text-ink-2"
+    >
+      You're offline. Frankly won't show you an old figure instead — this will fill in when you're
+      back.
+    </div>
   );
 }
 
@@ -375,6 +398,7 @@ export function Layout() {
               this track, then the grid, then the document, and the whole app
               would scroll sideways from `lg` up. */}
           <main className="min-h-svh min-w-0 px-4 pt-6 pb-32 sm:px-6 lg:px-11 lg:pt-10 lg:pb-20">
+            <OfflineBanner />
             <Outlet />
           </main>
         </div>

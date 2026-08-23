@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom';
 import './index.css';
 import App from './App';
 import { AuthProvider } from './auth/AuthProvider';
+import { registerServiceWorker } from './lib/pwa';
 
 // One-time shim for the frank → frankly rename, so nobody loses their theme.
 // Safe to delete once no old keys remain.
@@ -44,3 +45,6 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+// After the app is mounted and the page has loaded — see the note in lib/pwa.
+registerServiceWorker();
