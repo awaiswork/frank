@@ -495,6 +495,18 @@ class ImportResult(BaseModel):
     dry: bool
 
 
+class DeleteAccountIn(BaseModel):
+    """Confirmation for deleting an account: the address, typed out.
+
+    Not the password. Google sign-ins have none, and locking them out of deleting their
+    own account would be the app keeping data because the person could not phrase the
+    request. The bearer token has already proved who this is — what the confirmation adds
+    is deliberateness, and typing your own address is hard to do by accident.
+    """
+
+    email: EmailStr
+
+
 class DetectedRecurringOut(BaseModel):
     """A repeat found in the ledger that no template describes.
 

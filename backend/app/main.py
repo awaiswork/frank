@@ -14,6 +14,7 @@ from app.routers import (
     auth,
     budgets,
     categories,
+    data,
     goals,
     insights,
     nl,
@@ -84,6 +85,7 @@ def create_app() -> FastAPI:
     app.include_router(nl.router)
     app.include_router(advisor.router)
     app.include_router(notifications.router)
+    app.include_router(data.router)
     return app
 
 

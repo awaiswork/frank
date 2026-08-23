@@ -202,6 +202,29 @@ async function toError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, detail);
 }
 
+/**
+ * The same request, returning the raw body rather than parsed JSON.
+ *
+ * For the export, which is a *file*: it arrives with a `Content-Disposition` and is meant
+ * to be saved, not read into memory as an object and re-serialised — that round trip
+ * would turn every exact `fx_rate` string back into whatever `JSON.stringify` felt like
+ * writing.
+ *
+ * Shares the refresh-and-retry above, because an export is exactly the kind of slow
+ * request that outlives an access token.
+ */
+export function apiFetchBlob(path: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Blob> {
+  return withDeadline(timeoutMs, undefined, async (signal) => {
+    let res = await rawFetch(path, {}, signal);
+    if (res.status === 401) {
+      const refreshed = await refreshAccessToken(timeoutMs);
+      if (refreshed.ok) res = await rawFetch(path, {}, signal);
+    }
+    if (!res.ok) throw await toError(res);
+    return res.blob();
+  });
+}
+
 export function apiFetch<T>(
   path: string,
   init: RequestInit = {},
