@@ -16,6 +16,7 @@ import {
 import type { Category, Kind, Transaction, User } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { CategoryAvatar } from '../components/CategoryAvatar';
+import { ImportSheet } from '../components/ImportSheet';
 import { ComingSoonBadge } from '../components/bits';
 import { Button, Card, SectionLabel, TextInput } from '../components/ui';
 import { CATEGORY_PALETTE } from '../lib/categoryColor';
@@ -67,6 +68,8 @@ export function Settings() {
 
       <Block label="Your data">
         <Card className="flex flex-col gap-4">
+          <ImportRow />
+          <div className="h-px bg-line" />
           <ExportRow />
           <div className="h-px bg-line" />
           <Row label="Set-up walkthrough" hint="Re-run the welcome flow any time.">
@@ -783,6 +786,27 @@ function RemoveCategory({
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * The way in. Manual entry was the only one, so catching up a month meant typing a
+ * month — and the thing most likely to stop someone using this at all.
+ */
+function ImportRow() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Row
+        label="Import a statement"
+        hint="A CSV from your bank. It's read in your browser, and you see what would be created before anything is."
+      >
+        <Button variant="secondary" onClick={() => setOpen(true)}>
+          Import CSV
+        </Button>
+      </Row>
+      {open && <ImportSheet onClose={() => setOpen(false)} />}
+    </>
   );
 }
 

@@ -22,6 +22,8 @@ import type {
   DailyNote,
   Features,
   Goal,
+  ImportResult,
+  ImportRow,
   InsightsSummary,
   LabelSuggestion,
   LendPayload,
@@ -203,6 +205,36 @@ export function useLabelSuggestions() {
     queryKey: ['transactions', 'labels'],
     queryFn: () => apiFetch<LabelSuggestion[]>('/transactions/labels'),
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+export interface ImportPayload {
+  rows: ImportRow[];
+  account_id: string | null;
+  allow_duplicates?: number[];
+}
+
+/**
+ * Import a statement, or — with `dry` — find out what importing it would do.
+ *
+ * The dry pass is not an optimisation, it is the confirm step: a bulk write is the one
+ * place where "are you sure" has to mean something more specific than a shrug, and the
+ * only honest version of it is the server saying what it would create and what it thinks
+ * you already have.
+ */
+export function useImport() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ dry, ...body }: ImportPayload & { dry?: boolean }) =>
+      apiFetch<ImportResult>(`/transactions/import${dry ? '?dry=true' : ''}`, {
+        method: 'POST',
+        body: json(body),
+      }),
+    onSuccess: (result) => {
+      // A dry run changed nothing, so invalidating would throw away good caches and
+      // re-fetch the whole money surface to learn the same numbers back.
+      if (!result.dry) invalidateMoney(client);
+    },
   });
 }
 

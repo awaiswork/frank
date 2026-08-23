@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import uuid
 from typing import Annotated
 
@@ -14,6 +15,10 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.deps import CurrentUser, DbSession, LedgerUpToDate, Today
 from app.models import Account, Category, Transaction
 from app.schemas import (
+    ImportIn,
+    ImportMatch,
+    ImportResult,
+    ImportRow,
     LabelSuggestion,
     TransactionCreate,
     TransactionOut,
@@ -24,6 +29,8 @@ from app.services.aggregates import month_bounds, parse_month
 from app.services.money import NoRate, in_base
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
+
+log = logging.getLogger("frankly")
 
 PAGE_SIZE = 50
 
@@ -128,6 +135,11 @@ def _filters(
 #: where money goes. A transfer cannot carry a category at all — the CHECK forbids it —
 #: but naming the three that do keeps a fourth kind outside this by default.
 LEARNS_FROM = ("expense", "income", "refund")
+
+#: What a statement line can be, and therefore what an import compares against. Same
+#: allow-list discipline: a transfer cannot be read off one side of one statement, and a
+#: reconciliation is not something a bank ever tells you about.
+IMPORTABLE = ("expense", "income", "refund")
 
 #: How many labels to hand back. The client holds the whole map and matches locally, so
 #: this is the only thing bounding that payload. Well past what a person types in a year.
@@ -262,6 +274,135 @@ def create_transaction(body: TransactionCreate, user: CurrentUser, db: DbSession
     db.add(tx)
     db.commit()
     return tx
+
+
+@router.post("/import", response_model=ImportResult)
+def import_rows(
+    body: ImportIn,
+    user: CurrentUser,
+    db: DbSession,
+    dry: bool = False,
+) -> ImportResult:
+    """Bring in a statement. `?dry=true` reports what would happen and writes nothing.
+
+    The dry flag mirrors `/internal/digest/run`, and for the same reason: this writes a
+    lot of rows at once, and the only honest way to confirm a bulk write is to show the
+    person what it would do before it does it.
+
+    **Duplicate detection is advisory, deliberately.** Re-importing an overlapping
+    statement is the normal way a ledger gets doubled, so it has to be caught — but two
+    identical coffees on the same day is also a real thing that really happens. A unique
+    constraint would make the second one unrepresentable, which is refusing honest data to
+    prevent a mistake. So matches are reported with the row they matched, skipped by
+    default, and importable anyway by index.
+
+    A match is the same account, date and base amount. Description is reported but not
+    matched on: banks rewrite their own text between exports, so requiring it to agree
+    would miss exactly the re-import this exists to catch.
+
+    **Nothing here can create a transfer.** A transfer needs two accounts and one
+    statement line only ever shows one, so `ImportRow.kind` cannot express it — the shape
+    CHECK is never in play rather than being checked and passing.
+    """
+    _require_owned_account(db, user.id, body.account_id)
+    for row in body.rows:
+        _require_owned_category(db, user.id, row.category_id)
+
+    matches = _find_duplicates(db, user.id, body.account_id, body.rows)
+    allowed = set(body.allow_duplicates)
+    skip = {m.index for m in matches} - allowed
+
+    if dry:
+        return ImportResult(
+            imported=len(body.rows) - len(skip), skipped=len(skip), duplicates=matches, dry=True
+        )
+
+    imported = 0
+    for index, row in enumerate(body.rows):
+        if index in skip:
+            continue
+        try:
+            currency, base_cents, rate = in_base(user, row.amount_cents, db=db, on=row.occurred_on)
+        except NoRate as exc:  # pragma: no cover — import rows are in the base currency
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"No {exc.args[0]} rate."
+            ) from exc
+        db.add(
+            Transaction(
+                user_id=user.id,
+                currency=currency,
+                base_amount_cents=base_cents,
+                fx_rate=rate,
+                category_id=row.category_id,
+                account_id=body.account_id,
+                counter_account_id=None,
+                kind=row.kind,
+                amount_cents=row.amount_cents,
+                description=row.description,
+                merchant=row.merchant,
+                occurred_on=row.occurred_on,
+                source="import",
+            )
+        )
+        imported += 1
+
+    db.commit()
+    log.info('{"event":"import","rows":%d,"skipped":%d}', imported, len(skip))
+    return ImportResult(imported=imported, skipped=len(skip), duplicates=matches, dry=False)
+
+
+def _find_duplicates(
+    db: Session,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID | None,
+    rows: list[ImportRow],
+) -> list[ImportMatch]:
+    """Rows that match something already on file, by account, date and base amount.
+
+    One query over the date range the file covers rather than one per row: a 500-row
+    statement would otherwise be 500 round trips to a database that sleeps.
+
+    Each existing transaction can only claim **one** import row. Without that, a file
+    containing two identical coffees where the ledger holds one would report both as
+    duplicates, and the second real coffee would be silently dropped.
+    """
+    if not rows:  # pragma: no cover — `ImportIn` requires at least one
+        return []
+
+    earliest = min(r.occurred_on for r in rows)
+    latest = max(r.occurred_on for r in rows)
+    existing = db.scalars(
+        select(Transaction).where(
+            Transaction.user_id == user_id,
+            Transaction.account_id == account_id,
+            Transaction.occurred_on >= earliest,
+            Transaction.occurred_on <= latest,
+            Transaction.kind.in_(IMPORTABLE),
+        )
+    ).all()
+
+    by_key: dict[tuple[dt.date, int], list[Transaction]] = {}
+    for tx in existing:
+        by_key.setdefault((tx.occurred_on, tx.base_amount_cents), []).append(tx)
+
+    matches: list[ImportMatch] = []
+    for index, row in enumerate(rows):
+        candidates = by_key.get((row.occurred_on, row.amount_cents))
+        if not candidates:
+            continue
+        # Claimed, so a second identical row in the file is not matched against the same
+        # existing transaction twice.
+        tx = candidates.pop(0)
+        matches.append(
+            ImportMatch(
+                index=index,
+                existing_id=tx.id,
+                existing_description=tx.description,
+                occurred_on=tx.occurred_on,
+                amount_cents=tx.base_amount_cents,
+            )
+        )
+    return matches
 
 
 @router.patch("/{tx_id}", response_model=TransactionOut)
