@@ -183,6 +183,58 @@ export interface ImportResult {
   dry: boolean;
 }
 
+/** What a balance difference actually was — see the reconcile dialog for why it is
+ *  asked rather than assumed. `correction` counts as nothing; `real` counts. */
+export type ReconcileTreatment = 'correction' | 'real';
+
+/** Money into an asset, or back out. Cost basis only — no balance moves. */
+export type AssetFlow = 'contribution' | 'withdrawal';
+
+export interface AssetContribution {
+  id: string;
+  kind: AssetFlow;
+  amount_cents: number;
+  occurred_on: string;
+  note: string | null;
+}
+
+/** One asset and what it has done. `null` where the figure would be a guess. */
+export interface Position {
+  asset_id: string;
+  name: string;
+  group: AssetGroup;
+  basis_cents: number;
+  contributed_cents: number;
+  withdrawn_cents: number;
+  value_cents: number | null;
+  last_valued_on: string | null;
+  /** null while the asset has never been valued — unknown, not a total loss. */
+  gain_cents: number | null;
+  /** null when nothing was contributed. A percentage needs something to be one of. */
+  return_fraction: number | null;
+}
+
+export interface Portfolio {
+  positions: Position[];
+  basis_cents: number;
+  contributed_cents: number;
+  withdrawn_cents: number;
+  value_cents: number;
+  gain_cents: number;
+  return_fraction: number | null;
+  /** Positions with no valuation, left out of the totals above and counted here. */
+  unvalued: number;
+}
+
+/** What a month actually did. Deliberately not a forecast — see `SafeToSpend`. */
+export interface MonthTotals {
+  month: string;
+  income_cents: number;
+  spent_cents: number;
+  net_cents: number;
+  entry_count: number;
+}
+
 export interface Notifications {
   weekly_digest: boolean;
   /** 0 = Monday, matching Python's `date.weekday()` and the server's CHECK. */
@@ -331,6 +383,7 @@ export interface CategoryMoM {
 
 export interface InsightsSummary {
   month: string;
+  totals: MonthTotals;
   safe_to_spend: SafeToSpend;
   spend_by_category: CategorySpend[];
   daily_burn: BurnRate;

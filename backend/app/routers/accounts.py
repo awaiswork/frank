@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.deps import CurrentUser, DbSession, LedgerUpToDate, Today
-from app.models import Account, Transaction, User
+from app.models import Account, Category, Transaction, User
 from app.schemas import (
     AccountCreate,
     AccountOut,
@@ -209,6 +209,13 @@ def lend(body: LendIn, user: CurrentUser, db: DbSession, today: Today) -> Accoun
     return _one(db, user.id, person.id)
 
 
+def _require_owned_category(db: Session, user_id: uuid.UUID, category_id: uuid.UUID) -> None:
+    """Same refusal, and the same status, as the transactions router's own check."""
+    category = db.get(Category, category_id)
+    if category is None or category.user_id != user_id:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown category")
+
+
 @router.post("/{account_id}/reconcile", response_model=AccountOut)
 def reconcile_account(
     account_id: uuid.UUID,
@@ -246,16 +253,43 @@ def reconcile_account(
         # anyway, and a correction of nothing is not worth a line in someone's history.
         return _one(db, user.id, account_id)
 
+    # What the difference *was* decides where it lands, and the two are not the same
+    # event. A correction is the ledger admitting it drifted — no money moved, so it must
+    # not reach a spending figure. Money that genuinely moved and was never logged *is*
+    # spending or income and has to count, or the month reads low for ever.
+    #
+    # Every difference used to be a correction. That is wrong in the direction that
+    # flatters the user, which is the worst direction to be wrong: forget to log a €40
+    # card payment, reconcile, and the app quietly agreed you had not spent it.
+    if body.treatment == "real":
+        kind = "income" if delta > 0 else "expense"
+        default_description = "Found while reconciling" if delta > 0 else "Spent, logged late"
+    else:
+        kind = "adjustment_up" if delta > 0 else "adjustment_down"
+        default_description = "Balance correction"
+
+    category_id = body.category_id
+    if category_id is not None:
+        if body.treatment != "real":
+            # A correction has no category by construction: it is not spending, so filing
+            # it under one would put it in a budget it can never belong to.
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "A correction isn't spending, so it doesn't go in a category.",
+            )
+        _require_owned_category(db, user.id, category_id)
+
     db.add(
         Transaction(
             user_id=user.id,
             account_id=account_id,
-            kind="adjustment_up" if delta > 0 else "adjustment_down",
+            kind=kind,
+            category_id=category_id,
             currency=user.currency.upper(),
             amount_cents=abs(delta),
             base_amount_cents=abs(delta),
             fx_rate=SAME_CURRENCY_RATE,
-            description="Balance correction",
+            description=(body.description or "").strip() or default_description,
             occurred_on=body.occurred_on or today,
             source="reconcile",
         )

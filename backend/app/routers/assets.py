@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
@@ -16,15 +17,21 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.deps import CurrentUser, DbSession, LedgerUpToDate, Today
-from app.models import Asset, AssetValuation
+from app.models import Asset, AssetContribution, AssetValuation
 from app.schemas import (
+    AssetContributionIn,
+    AssetContributionOut,
     AssetCreate,
+    AssetGroup,
     AssetOut,
     AssetUpdate,
     NetWorthOut,
     NetWorthPointOut,
+    PortfolioOut,
+    PositionOut,
     ValuationIn,
 )
+from app.services import investments
 from app.services.networth import net_worth
 
 router = APIRouter(prefix="/assets", tags=["assets"])
@@ -74,10 +81,13 @@ def list_assets(
 
 @router.post("", response_model=AssetOut, status_code=status.HTTP_201_CREATED)
 def create_asset(body: AssetCreate, user: CurrentUser, db: DbSession, today: Today) -> AssetOut:
-    """Created with its first valuation, because an asset with no value says nothing.
+    """Created with its first valuation, when there is one to state.
 
-    A row with no number attached would sit in the list contributing nothing to net
-    worth and looking like it should.
+    `value_cents` is optional because an investment often begins as a cost with no value
+    yet — money sent to a broker that has not reported back. Without it no valuation row
+    is written, so the asset contributes nothing to net worth (`services/networth` starts
+    an asset at its first valuation) and its gain reads as *unknown*, which is what it is.
+    Reporting it as down everything put in would be a figure nobody stated.
     """
     asset = Asset(user_id=user.id, name=body.name.strip(), group=body.group)
     db.add(asset)
@@ -89,13 +99,14 @@ def create_asset(body: AssetCreate, user: CurrentUser, db: DbSession, today: Tod
             status.HTTP_409_CONFLICT, "You already have something with that name"
         ) from exc
 
-    db.add(
-        AssetValuation(
-            asset_id=asset.id,
-            valued_on=body.valued_on or today,
-            value_cents=body.value_cents,
+    if body.value_cents is not None:
+        db.add(
+            AssetValuation(
+                asset_id=asset.id,
+                valued_on=body.valued_on or today,
+                value_cents=body.value_cents,
+            )
         )
-    )
     db.commit()
     return _out(db, asset, today)
 
@@ -124,6 +135,111 @@ def add_valuation(
         db.add(AssetValuation(asset_id=asset.id, valued_on=valued_on, value_cents=body.value_cents))
     db.commit()
     return _out(db, asset, today)
+
+
+@router.get("/portfolio", response_model=PortfolioOut)
+def portfolio(
+    user: CurrentUser,
+    db: DbSession,
+    today: Today,
+    group: Annotated[AssetGroup | None, Query()] = None,
+) -> PortfolioOut:
+    """What everything is worth against what went into it.
+
+    Route order matters: this must stay above `/{asset_id}` or "portfolio" is read as an
+    id. `/net-worth` below is in the same position for the same reason.
+
+    A gain here is **on paper**. It never reaches income, spending or safe-to-spend, and
+    it must not: a fund rising does not give anybody more money to spend this month.
+    Selling is a different event and is recorded as one — a withdrawal here to lower the
+    basis, and the cash as an ordinary transaction against the account it landed in.
+    """
+    found = investments.portfolio(db, user.id, today, group=group)
+    return PortfolioOut(
+        positions=[
+            PositionOut(
+                asset_id=p.asset_id,
+                name=p.name,
+                group=p.group,
+                basis_cents=p.basis_cents,
+                contributed_cents=p.contributed_cents,
+                withdrawn_cents=p.withdrawn_cents,
+                value_cents=p.value_cents,
+                last_valued_on=p.last_valued_on,
+                gain_cents=p.gain_cents,
+                return_fraction=p.return_fraction,
+            )
+            for p in found.positions
+        ],
+        basis_cents=found.basis_cents,
+        contributed_cents=found.contributed_cents,
+        withdrawn_cents=found.withdrawn_cents,
+        value_cents=found.value_cents,
+        gain_cents=found.gain_cents,
+        return_fraction=found.return_fraction,
+        unvalued=found.unvalued,
+    )
+
+
+@router.get("/{asset_id}/contributions", response_model=list[AssetContributionOut])
+def list_contributions(
+    asset_id: uuid.UUID, user: CurrentUser, db: DbSession
+) -> list[AssetContribution]:
+    _owned(db, user.id, asset_id)
+    return list(
+        db.scalars(
+            select(AssetContribution)
+            .where(AssetContribution.asset_id == asset_id)
+            .order_by(AssetContribution.occurred_on.desc(), AssetContribution.created_at.desc())
+        )
+    )
+
+
+@router.post(
+    "/{asset_id}/contributions",
+    response_model=AssetContributionOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_contribution(
+    asset_id: uuid.UUID,
+    body: AssetContributionIn,
+    user: CurrentUser,
+    db: DbSession,
+    today: Today,
+) -> AssetContribution:
+    """Money into this asset, or back out of it.
+
+    **This is cost basis and nothing else.** No balance moves, no aggregate reads it, and
+    net worth still reads valuations only — which is exactly what makes double-counting
+    impossible. The cash side of buying an investment is an ordinary entry the user
+    already records however they record it, and this table cannot interact with it.
+    """
+    _owned(db, user.id, asset_id)
+    row = AssetContribution(
+        asset_id=asset_id,
+        kind=body.kind,
+        amount_cents=body.amount_cents,
+        occurred_on=body.occurred_on or today,
+        note=(body.note or "").strip() or None,
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
+@router.delete(
+    "/{asset_id}/contributions/{contribution_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_contribution(
+    asset_id: uuid.UUID, contribution_id: uuid.UUID, user: CurrentUser, db: DbSession
+) -> None:
+    """Correcting one means deleting it and writing the right one, as with a valuation."""
+    _owned(db, user.id, asset_id)
+    row = db.get(AssetContribution, contribution_id)
+    if row is None or row.asset_id != asset_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Contribution not found")
+    db.delete(row)
+    db.commit()
 
 
 @router.patch("/{asset_id}", response_model=AssetOut)

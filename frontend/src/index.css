@@ -127,6 +127,31 @@
     letter-spacing: -0.01em;
   }
 
+  /* Anything that responds to a click says so.
+
+     Tailwind v4's preflight sets `cursor: default` on buttons — a deliberate change from
+     v3, and one that silently made every control in this app look inert. Fixed here in
+     one rule rather than by adding `cursor-pointer` to fifty-five call sites, which would
+     have to be remembered for every button written afterwards.
+
+     `:where()` keeps specificity at zero, so any component that genuinely wants a
+     different cursor still wins without `!important`. Disabled controls are excluded
+     rather than left alone: a pointer over something that will not respond is its own
+     small lie. */
+  :where(button, [role='button'], summary, label:has(> input[type='checkbox'])) {
+    cursor: pointer;
+  }
+
+  :where(button, [role='button'], input, select, textarea):disabled,
+  :where([aria-disabled='true']) {
+    cursor: not-allowed;
+  }
+
+  /* A native select is a menu, not a text field. */
+  :where(select):not(:disabled) {
+    cursor: pointer;
+  }
+
   :where(button, a, input, select, textarea):focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;

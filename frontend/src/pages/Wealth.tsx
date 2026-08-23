@@ -1,17 +1,27 @@
 import { useState, type FormEvent } from 'react';
 import {
   useAccounts,
+  useAddContribution,
   useAssets,
   useCreateAccount,
   useCreateAsset,
   useDeleteAccount,
   useNetWorth,
+  useCategories,
+  usePortfolio,
   useReconcileAccount,
   useUpdateAccount,
   useUpdateAsset,
   useValueAsset,
 } from '../api/hooks';
-import type { Account, AccountType, Asset, AssetGroup } from '../api/types';
+import type {
+  Account,
+  AccountType,
+  Asset,
+  AssetFlow,
+  AssetGroup,
+  ReconcileTreatment,
+} from '../api/types';
 import { NetWorthTrend } from '../components/NetWorthTrend';
 import { Button, Card, EmptyState, Field, SectionLabel, TextInput } from '../components/ui';
 import { Money } from '../components/Money';
@@ -139,6 +149,8 @@ export function Wealth() {
         <Button onClick={() => setAdding(true)}>Add your first account</Button>
       )}
 
+      <Investments />
+
       {ownedThings.length > 0 && (
         <div className="flex flex-col gap-2.5">
           <SectionLabel>Things you own</SectionLabel>
@@ -176,6 +188,125 @@ export function Wealth() {
         );
       })}
     </section>
+  );
+}
+
+/**
+ * What everything is worth against what went into it.
+ *
+ * `asset_valuations` could always say a fund was worth €5,500. Nothing said what went
+ * into it, so it could never say **up €500** — and that difference is the whole of
+ * investment tracking.
+ *
+ * Every gain here is **on paper**. It is not income, it does not reach safe-to-spend, and
+ * the copy says so: a fund rising does not give anybody more money to spend this month,
+ * and a screen that implied otherwise would be the most expensive kind of wrong this app
+ * could be.
+ *
+ * Silent when there is nothing to say. Somebody with a car and no investments should not
+ * be shown an empty portfolio.
+ */
+function Investments() {
+  const money = useMoney();
+  const portfolio = usePortfolio();
+  const found = portfolio.data;
+  const withMoneyIn = (found?.positions ?? []).filter(
+    (p) => p.contributed_cents > 0 || p.withdrawn_cents > 0,
+  );
+
+  if (!found || withMoneyIn.length === 0) return null;
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <SectionLabel>How they're doing</SectionLabel>
+      <Card className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <div className="text-[12.5px] text-muted">Put in</div>
+            <Money cents={found.basis_cents} className="!text-[19px] font-semibold" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[12.5px] text-muted">Worth now</div>
+            <Money cents={found.value_cents} className="!text-[19px] font-semibold" />
+          </div>
+          <div className="min-w-0 text-right">
+            <div className="text-[12.5px] text-muted">On paper</div>
+            <Gain cents={found.gain_cents} fraction={found.return_fraction} big />
+          </div>
+        </div>
+
+        {found.unvalued > 0 && (
+          <p className="text-[12.5px] text-muted">
+            {found.unvalued} {found.unvalued === 1 ? 'holding has' : 'holdings have'} no value yet,
+            so {found.unvalued === 1 ? 'it is' : 'they are'} left out of these totals rather than
+            counted at what {found.unvalued === 1 ? 'it' : 'they'} cost.
+          </p>
+        )}
+
+        {withMoneyIn.map((p) => (
+          <div
+            key={p.asset_id}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line pt-3.5"
+          >
+            <div className="min-w-0">
+              <div className="truncate text-[14.5px] font-medium text-ink">{p.name}</div>
+              <div className="text-[12.5px] text-muted">
+                <Money cents={p.basis_cents} tone="muted" className="!text-[12.5px]" /> in
+                {p.value_cents !== null && (
+                  <>
+                    {' · '}
+                    <Money cents={p.value_cents} tone="muted" className="!text-[12.5px]" /> now
+                  </>
+                )}
+              </div>
+            </div>
+            {p.value_cents === null ? (
+              <span className="text-[13px] text-muted">Not valued yet</span>
+            ) : (
+              <Gain cents={p.gain_cents} fraction={p.return_fraction} />
+            )}
+          </div>
+        ))}
+
+        <p className="text-[12px] leading-snug text-muted">
+          On paper only. A gain here isn't income and doesn't change what's safe to spend — it
+          becomes real money when you sell, and that goes in as income against the account it lands
+          in. {money.code} throughout.
+        </p>
+      </Card>
+    </div>
+  );
+}
+
+/** A gain or a loss, with its percentage when there is one to state. */
+function Gain({
+  cents,
+  fraction,
+  big = false,
+}: {
+  cents: number | null;
+  fraction: number | null;
+  big?: boolean;
+}) {
+  if (cents === null) return <span className="text-[13px] text-muted">Unknown</span>;
+  const tone = cents > 0 ? 'go' : cents < 0 ? 'over' : 'muted';
+  return (
+    <div className={big ? 'text-right' : 'flex items-baseline gap-2'}>
+      <Money
+        cents={cents}
+        signed
+        tone={tone}
+        className={big ? '!text-[19px] font-semibold' : '!text-[14px] font-semibold'}
+      />
+      {/* Absent rather than 0% when nothing was contributed: a percentage needs
+          something to be a percentage of, and 0% would be a claim. */}
+      {fraction !== null && (
+        <div className={`text-[12.5px] text-muted ${big ? '' : 'inline'}`}>
+          {fraction > 0 ? '+' : ''}
+          {(fraction * 100).toFixed(1)}%
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -244,23 +375,55 @@ function AccountRow({ account, last }: { account: Account; last: boolean }) {
   );
 }
 
+/**
+ * Reconcile against what the bank actually says.
+ *
+ * The screen asks **what the difference was**, because a balance gap is two different
+ * events and they must not land in the same place.
+ *
+ * A correction is the ledger admitting it drifted — a mistyped amount, a row entered
+ * twice. No money moved, so no spending figure may notice, which is what
+ * `adjustment_up`/`adjustment_down` are for.
+ *
+ * Money that genuinely moved and was never logged is spending or income, and has to
+ * count. Every difference used to be filed as a correction, so forgetting to log a €40
+ * card payment made the app quietly agree you had not spent it — wrong in the direction
+ * that flatters the reader, which is the worst direction to be wrong.
+ *
+ * The choice is deliberately unset until made: guessing would put the app back to being
+ * confidently wrong half the time, and there is no default that is right more often than
+ * asking.
+ */
 function Reconcile({ account, onDone }: { account: Account; onDone: () => void }) {
   const money = useMoney();
   const reconcile = useReconcileAccount();
+  const categories = useCategories();
   const [value, setValue] = useState(String(account.balance_cents / 100));
+  const [treatment, setTreatment] = useState<ReconcileTreatment | null>(null);
+  const [categoryId, setCategoryId] = useState('');
 
   const actual = parseAmountToCents(value.replace('-', ''));
   const signed = actual == null ? null : value.trim().startsWith('-') ? -actual : actual;
   const delta = signed == null ? null : signed - account.balance_cents;
+  const matches = delta === 0;
+  const expenseCategories = (categories.data ?? []).filter((c) => c.kind === 'expense');
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (signed == null) return;
-    reconcile.mutate({ id: account.id, actualBalanceCents: signed }, { onSuccess: onDone });
+    if (signed == null || treatment == null) return;
+    reconcile.mutate(
+      {
+        id: account.id,
+        actualBalanceCents: signed,
+        treatment,
+        categoryId: treatment === 'real' && delta != null && delta < 0 ? categoryId || null : null,
+      },
+      { onSuccess: onDone },
+    );
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2.5 rounded-input bg-inset p-3">
+    <form onSubmit={submit} className="flex flex-col gap-3 rounded-input bg-inset p-3">
       <Field label="What does the bank actually say?">
         <TextInput
           autoFocus
@@ -269,17 +432,68 @@ function Reconcile({ account, onDone }: { account: Account; onDone: () => void }
           onChange={(e) => setValue(e.target.value)}
         />
       </Field>
-      {/* Says what will be written before it is written. The correction shows up in
-          the activity list afterwards — a balance that changes with nothing to explain
-          it is the thing this app must never do. */}
-      <p className="text-[13px] text-muted">
-        {delta == null || delta === 0
-          ? 'No correction needed — that matches.'
-          : `Frankly will log a correction of ${money.format(delta, { signed: true })}.`}
-      </p>
+
+      {delta == null || matches ? (
+        <p className="text-[13px] text-muted">No correction needed — that matches.</p>
+      ) : (
+        <>
+          <div className="flex flex-col gap-1.5">
+            <p className="text-[13.5px] text-ink">
+              That's{' '}
+              <span className="font-semibold">
+                {money.format(Math.abs(delta))} {delta > 0 ? 'more' : 'less'}
+              </span>{' '}
+              than Frankly has. What happened?
+            </p>
+            {/* Two buttons rather than a select: the difference between them is the
+                difference between counting and not counting, and a dropdown makes that
+                look like a formatting preference. */}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Choice
+                active={treatment === 'real'}
+                onClick={() => setTreatment('real')}
+                title={delta > 0 ? 'Money came in' : 'I spent it'}
+                hint={
+                  delta > 0
+                    ? 'Interest, a refund, something I never logged. Counts as income.'
+                    : "A payment I forgot to log. Counts as spending, so the month isn't short."
+                }
+              />
+              <Choice
+                active={treatment === 'correction'}
+                onClick={() => setTreatment('correction')}
+                title="Frankly was wrong"
+                hint="A typo or a double entry. Fixes the balance and counts as nothing."
+              />
+            </div>
+          </div>
+
+          {treatment === 'real' && delta < 0 && expenseCategories.length > 0 && (
+            <label className="flex flex-col gap-1.5 text-[13px] text-muted">
+              Where did it go? <span className="text-faint">(optional)</span>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="h-11 rounded-input border border-line-2 bg-field px-3 text-[15px] text-ink"
+              >
+                <option value="">Leave it uncategorised</option>
+                {expenseCategories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </>
+      )}
+
       <div className="flex items-center gap-2.5">
-        <Button type="submit" disabled={signed == null || reconcile.isPending}>
-          {reconcile.isPending ? 'Saving…' : 'Correct it'}
+        <Button
+          type="submit"
+          disabled={signed == null || matches || treatment == null || reconcile.isPending}
+        >
+          {reconcile.isPending ? 'Saving…' : 'Save'}
         </Button>
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
@@ -287,6 +501,33 @@ function Reconcile({ account, onDone }: { account: Account; onDone: () => void }
       </div>
       {reconcile.isError && <p className="text-[13px] text-over">Couldn't save — try again.</p>}
     </form>
+  );
+}
+
+/** One of a small set of mutually exclusive answers, with its consequence spelled out. */
+function Choice({
+  active,
+  onClick,
+  title,
+  hint,
+}: {
+  active: boolean;
+  onClick: () => void;
+  title: string;
+  hint: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`flex-1 rounded-input border p-2.5 text-left transition-colors ${
+        active ? 'border-ink bg-surface' : 'border-line-2 bg-surface/50 hover:border-line'
+      }`}
+    >
+      <div className="text-[13.5px] font-semibold text-ink">{title}</div>
+      <div className="mt-0.5 text-[12px] leading-snug text-muted">{hint}</div>
+    </button>
   );
 }
 
@@ -395,6 +636,7 @@ function AssetRow({ asset, last }: { asset: Asset; last: boolean }) {
   const value = useValueAsset();
   const update = useUpdateAsset();
   const [editing, setEditing] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [amount, setAmount] = useState('');
 
   const stale = (asset.days_since_valued ?? 0) > STALE_DAYS;
@@ -432,8 +674,23 @@ function AssetRow({ asset, last }: { asset: Asset; last: boolean }) {
           <span className="num text-[16px] font-semibold">
             <Money cents={asset.value_cents ?? 0} tone={stale ? 'muted' : 'default'} />
           </span>
-          <Button variant="secondary" onClick={() => setEditing((v) => !v)}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setMoving(false);
+              setEditing((v) => !v);
+            }}
+          >
             Revalue
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setEditing(false);
+              setMoving((v) => !v);
+            }}
+          >
+            Money in/out
           </Button>
         </div>
       </div>
@@ -466,8 +723,85 @@ function AssetRow({ asset, last }: { asset: Asset; last: boolean }) {
           </div>
         </form>
       )}
+      {moving && <MoveMoney asset={asset} onDone={() => setMoving(false)} />}
       {!last && <div className="h-px bg-line" />}
     </div>
+  );
+}
+
+/**
+ * Money into this asset, or back out of it.
+ *
+ * This is **cost basis** — what it cost, as against what it is worth. Without it an
+ * investment can be shown at €5,500 and never as up €500.
+ *
+ * It moves no balance and reaches no spending figure, which is exactly what makes
+ * double-counting impossible: the cash side of buying an investment is an ordinary entry
+ * recorded wherever it actually happened, and this cannot interact with it. The copy says
+ * so, because a screen that took an amount without saying where it went would be assumed
+ * to have moved money.
+ */
+function MoveMoney({ asset, onDone }: { asset: Asset; onDone: () => void }) {
+  const add = useAddContribution();
+  const money = useMoney();
+  const [kind, setKind] = useState<AssetFlow>('contribution');
+  const [amount, setAmount] = useState('');
+  const cents = money.parseAmount(amount);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (cents == null) return;
+    add.mutate(
+      { assetId: asset.id, kind, amount_cents: cents },
+      {
+        onSuccess: () => {
+          setAmount('');
+          onDone();
+        },
+      },
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-2.5 rounded-input bg-inset p-3">
+      <div className="flex flex-wrap gap-2">
+        {(['contribution', 'withdrawal'] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setKind(k)}
+            aria-pressed={kind === k}
+            className={`h-9 rounded-full border px-3.5 text-[13.5px] font-semibold ${
+              kind === k ? 'border-ink bg-ink text-paper' : 'border-line-2 bg-surface text-ink-2'
+            }`}
+          >
+            {k === 'contribution' ? 'Put in' : 'Took out'}
+          </button>
+        ))}
+      </div>
+      <Field label={kind === 'contribution' ? 'How much went in?' : 'How much came out?'}>
+        <TextInput
+          autoFocus
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+        />
+      </Field>
+      <p className="text-[12px] leading-snug text-muted">
+        This records what {asset.name} has cost you, so Frankly can tell a gain from a value. It
+        doesn't move an account balance or count as spending — log the money leaving your account
+        separately, the way you normally would.
+      </p>
+      <div className="flex items-center gap-2.5">
+        <Button type="submit" disabled={cents == null || add.isPending}>
+          {add.isPending ? 'Saving…' : 'Save'}
+        </Button>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+      {add.isError && <p className="text-[13px] text-over">Couldn't save — try again.</p>}
+    </form>
   );
 }
 

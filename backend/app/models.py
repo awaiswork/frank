@@ -391,6 +391,46 @@ class AssetValuation(UUIDPk, Timestamped, Base):
     )
 
 
+class AssetContribution(UUIDPk, Timestamped, Base):
+    """Money put into an asset, or taken back out. Cost basis, and nothing else.
+
+    `AssetValuation` says what a thing is *worth*; this says what it *cost*. An
+    investment cannot be "up €500" without both.
+
+    **Nothing else reads this table.** Net worth continues to read valuations only, no
+    aggregate touches it, and no balance moves because a row is written here. That
+    isolation is what makes double-counting impossible: buying an investment also moves
+    cash, and the user records that however they already record it — as a transfer, as an
+    entry against the account, or not at all if the money never passed through a tracked
+    account. Wiring the two together would mean either a transfer whose far side is not an
+    account (unrepresentable) or an expense for money that was not spent (corrupts every
+    spending figure).
+
+    `Timestamped` here is only `created_at` — there is no `updated_at` on any of these
+    tables. A contribution is a fact about a day; correcting one means deleting it and
+    writing the right one, exactly as a valuation does.
+    """
+
+    __tablename__ = "asset_contributions"
+
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("assets.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    # A positive magnitude, as every money column here. Direction lives in `kind`.
+    amount_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    occurred_on: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('contribution','withdrawal')", name="ck_asset_contributions_kind"
+        ),
+        CheckConstraint("amount_cents > 0", name="ck_asset_contributions_amount_positive"),
+        Index("ix_asset_contributions_asset", "asset_id", "occurred_on"),
+    )
+
+
 class RecurringTemplate(UUIDPk, Timestamped, Base):
     """A thing that repeats — rent, a salary, a subscription.
 

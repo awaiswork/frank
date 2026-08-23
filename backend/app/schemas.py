@@ -208,11 +208,35 @@ class LendIn(BaseModel):
     description: str | None = Field(default=None, max_length=500)
 
 
+#: What a balance difference actually was. The two are not the same event and must not
+#: land in the same place.
+#:
+#: `correction` — the ledger drifted. A rounding, a mistyped amount, a row entered twice.
+#: No money moved, so it must not reach any spending figure: it writes
+#: `adjustment_up`/`adjustment_down`, which every aggregate excludes by allow-list.
+#:
+#: `real` — money genuinely moved and was never logged. A card payment, a bank fee, some
+#: interest. That *is* spending or income and has to count, or the month reads low for
+#: ever and the app quietly understates what somebody spent.
+#:
+#: Treating every difference as a correction — which is what this did — is wrong in
+#: exactly the direction that flatters the user, which is the worst direction to be wrong.
+ReconcileTreatment = Literal["correction", "real"]
+
+
 class ReconcileIn(BaseModel):
-    """ "The real balance is X." The difference becomes a visible correction."""
+    """ "The real balance is X." What the difference *was* is the caller's to say."""
 
     actual_balance_cents: int
     occurred_on: dt.date | None = None  # None -> the user's today
+    #: Defaults to `correction`, which is what this endpoint did before the choice
+    #: existed — an existing caller keeps its behaviour rather than silently starting to
+    #: write spending.
+    treatment: ReconcileTreatment = "correction"
+    #: Only meaningful for `real`, and only for a shortfall: money that turns out to have
+    #: been spent can be filed where it belongs.
+    category_id: uuid.UUID | None = None
+    description: str | None = Field(default=None, max_length=500)
 
 
 class AccountsOut(BaseModel):
@@ -286,7 +310,12 @@ class AssetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     group: AssetGroup = "physical"
     # Signed: a thing can be worth less than nothing.
-    value_cents: int
+    #
+    # Optional, because an investment often begins as a cost with no value yet — money
+    # sent to a broker that has not reported back. Omitting it creates no valuation, so
+    # the asset contributes nothing to net worth and reports its gain as *unknown* rather
+    # than as a total loss of everything put in.
+    value_cents: int | None = None
     valued_on: dt.date | None = None  # None -> the user's today
 
 
@@ -297,8 +326,74 @@ class AssetUpdate(BaseModel):
 
 
 class ValuationIn(BaseModel):
+    """What it is worth now.
+
+    Deliberately carries no income/expense choice. A revaluation is a change in what
+    something is *worth*, not money moving: a car losing €2,000 is not €2,000 of spending
+    and a fund gaining €500 is not €500 of income. Letting either reach the spending
+    figures would mean a house price rise increasing somebody's safe-to-spend, which is
+    the most expensive kind of wrong this app could be.
+
+    Money actually received or paid is a different event and is recorded as one — an
+    `AssetContributionIn` below moves the cost basis, and the cash side is an ordinary
+    transaction against the account it landed in.
+    """
+
     value_cents: int
     valued_on: dt.date | None = None
+
+
+AssetFlow = Literal["contribution", "withdrawal"]
+
+
+class AssetContributionIn(BaseModel):
+    """Money into an asset, or back out of it. Cost basis, and nothing else."""
+
+    kind: AssetFlow = "contribution"
+    amount_cents: int = Field(gt=0)
+    occurred_on: dt.date | None = None  # None -> the user's today
+    note: str | None = Field(default=None, max_length=200)
+
+
+class AssetContributionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: AssetFlow
+    amount_cents: int
+    occurred_on: dt.date
+    note: str | None
+
+
+class PositionOut(BaseModel):
+    """One asset and what it has done. See `services/investments` for the arithmetic."""
+
+    asset_id: uuid.UUID
+    name: str
+    group: str
+    basis_cents: int
+    contributed_cents: int
+    withdrawn_cents: int
+    value_cents: int | None
+    last_valued_on: dt.date | None
+    #: None while the asset has never been valued — unknown, not zero.
+    gain_cents: int | None
+    #: None when nothing was contributed. A percentage needs something to be a
+    #: percentage *of*, and 0% would be a claim where the truth is an absence.
+    return_fraction: float | None
+
+
+class PortfolioOut(BaseModel):
+    positions: list[PositionOut]
+    basis_cents: int
+    contributed_cents: int
+    withdrawn_cents: int
+    value_cents: int
+    gain_cents: int
+    return_fraction: float | None
+    #: Positions with no valuation, excluded from the totals above. Reported so a total
+    #: can say what it covers instead of quietly leaving them out.
+    unvalued: int
 
 
 class AssetOut(BaseModel):
@@ -678,8 +773,30 @@ class CategoryMoMOut(BaseModel):
     delta_cents: int
 
 
+class MonthTotalsOut(BaseModel):
+    """What came in, what went out, and the difference. Nothing modelled.
+
+    Deliberately not `safe_to_spend`, which is a forecast: it subtracts budgets still
+    unspent and money set aside for goals. Someone asking what a month actually did wants
+    the two figures and their difference, with no projection in either.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    month: dt.date
+    income_cents: int
+    #: Signed like every spending figure here, so refunds subtract and a month of returns
+    #: can legitimately be negative.
+    spent_cents: int
+    net_cents: int
+    #: A net of zero from nothing and a net of zero from two hundred entries are
+    #: different answers, so the count travels with the pair.
+    entry_count: int
+
+
 class InsightsSummaryOut(BaseModel):
     month: str  # YYYY-MM
+    totals: MonthTotalsOut
     safe_to_spend: SafeToSpendOut
     spend_by_category: list[CategorySpendOut]
     daily_burn: BurnRateOut

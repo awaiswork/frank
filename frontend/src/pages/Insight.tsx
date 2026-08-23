@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useInsights } from '../api/hooks';
+import type { MonthTotals } from '../api/types';
+import { Money } from '../components/Money';
 import { FranklyCallout } from '../components/bits';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { Card, EmptyState } from '../components/ui';
@@ -63,6 +65,8 @@ export function Insight() {
       <h1 className="font-display text-[30px] leading-[1.15] font-semibold tracking-[-0.02em] text-balance">
         {headline}
       </h1>
+
+      <MonthLedger totals={insights.data?.totals ?? null} />
 
       {thisTotal === 0 ? (
         <EmptyState title="No spending to analyse" hint="Log a few transactions and check back." />
@@ -171,6 +175,51 @@ export function Insight() {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * What the month actually did: in, out, and the difference.
+ *
+ * The plainest question a money app can be asked, and until now the closest thing to an
+ * answer was safe-to-spend — which is a *forecast*, and deliberately not this. It
+ * subtracts budgets still unspent and money set aside for goals, so it answers "what can
+ * I still spend", not "what happened".
+ *
+ * Transfers and corrections are outside both figures by allow-list, which is what makes
+ * the pair meaningful: moving your own money between accounts is not a month that went
+ * well, and neither is the ledger admitting it drifted.
+ */
+function MonthLedger({ totals }: { totals: MonthTotals | null }) {
+  if (!totals || totals.entry_count === 0) return null;
+  const up = totals.net_cents > 0;
+
+  return (
+    <Card className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div>
+        <div className="text-[12.5px] text-muted">Came in</div>
+        <Money cents={totals.income_cents} tone="go" className="!text-[20px] font-semibold" />
+      </div>
+      <div>
+        <div className="text-[12.5px] text-muted">Went out</div>
+        <Money cents={totals.spent_cents} className="!text-[20px] font-semibold" />
+      </div>
+      <div className="text-right">
+        <div className="text-[12.5px] text-muted">
+          {totals.net_cents === 0 ? 'Level' : up ? 'Kept' : 'Short by'}
+        </div>
+        <Money
+          cents={Math.abs(totals.net_cents)}
+          tone={totals.net_cents === 0 ? 'muted' : up ? 'go' : 'over'}
+          className="!text-[20px] font-semibold"
+        />
+      </div>
+      <p className="w-full text-[12px] leading-snug text-muted">
+        What this month actually did, from <span className="num">{totals.entry_count}</span>{' '}
+        {totals.entry_count === 1 ? 'entry' : 'entries'} — not a forecast. Money moved between your
+        own accounts isn't counted either way.
+      </p>
+    </Card>
   );
 }
 
