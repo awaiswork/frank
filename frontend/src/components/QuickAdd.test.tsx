@@ -5,11 +5,29 @@ import { QuickAdd } from './QuickAdd';
 
 // Accounts the mocked hook hands back. Mutable so a test can say "none yet".
 let accounts: { id: string; name: string; archived_at: string | null }[] = [];
+// What the ledger remembers about labels. Mutable so a test can say "nothing yet".
+let labels: { label: string; category_id: string; uses: number }[] = [];
 
 // The sheet only needs the shape of these, not a server.
 vi.mock('../api/hooks', () => ({
-  useCategories: () => ({ data: [{ id: 'c1', name: 'Fun', kind: 'expense', color: null }] }),
-  useTransactions: () => ({ data: [] }),
+  useCategories: () => ({
+    data: [
+      {
+        id: 'c1',
+        name: 'Fun',
+        kind: 'expense',
+        color: null,
+        transaction_count: 0,
+        budget_count: 0,
+        recurring_count: 0,
+      },
+    ],
+  }),
+  // The list endpoint answers with a page now, not a bare array — see `TransactionsPage`.
+  useTransactions: () => ({
+    data: { items: [], total: 0, page: 1, page_size: 50, has_more: false },
+  }),
+  useLabelSuggestions: () => ({ data: labels }),
   useCreateTransaction: () => ({ mutate: vi.fn(), isPending: false }),
   useDeleteTransaction: () => ({ mutate: vi.fn() }),
   useAccounts: () => ({
@@ -69,6 +87,20 @@ function destination() {
   return document.querySelector<HTMLSelectElement>('select[aria-label="Destination account"]');
 }
 
+function chip(name: string) {
+  return [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === name);
+}
+/**
+ * Whether a category chip reads as chosen. Asserted on the inline background rather than
+ * on the presence of a `style` attribute: React leaves the attribute behind as `""` when
+ * it removes the styles, so "has no style attribute" is never true after a deselect.
+ */
+function chipSelected(name: string) {
+  return (chip(name)?.getAttribute('style') ?? '').includes('background');
+}
+function description() {
+  return document.querySelector<HTMLInputElement>('input[aria-label="Description"]')!;
+}
 function kindButton(kind: 'expense' | 'income' | 'transfer') {
   return [...document.querySelectorAll('button')].find(
     (b) => b.textContent?.trim().toLowerCase() === kind,
@@ -210,5 +242,41 @@ describe('QuickAdd', () => {
 
     fireEvent.click(kindButton('income')!);
     expect(preposition()).toBe('to');
+  });
+
+  it('pre-fills the category this label went in last time', () => {
+    // Read out of the ledger, not a rule anyone wrote — see `suggestCategory`.
+    accounts = [];
+    labels = [{ label: 'coffee', category_id: 'c1', uses: 4 }];
+    render(<QuickAdd open onClose={() => {}} />);
+    expect(chipSelected('Fun')).toBe(false);
+
+    fireEvent.change(description(), { target: { value: 'Coffee' } });
+    expect(chipSelected('Fun')).toBe(true);
+    expect(document.body.textContent).toContain('last time');
+  });
+
+  it('lets a suggested category be turned off, and stay off', () => {
+    // The bug this guards: with only picked/unpicked, clearing the pick falls straight
+    // back to the suggestion, so the chip re-lights on every tap and cannot be cleared.
+    accounts = [];
+    labels = [{ label: 'coffee', category_id: 'c1', uses: 4 }];
+    render(<QuickAdd open onClose={() => {}} />);
+    fireEvent.change(description(), { target: { value: 'Coffee' } });
+    expect(chipSelected('Fun')).toBe(true);
+
+    fireEvent.click(chip('Fun')!);
+    expect(chipSelected('Fun')).toBe(false);
+    // And the explanation goes with it — nothing is filed under anything now.
+    expect(document.body.textContent).not.toContain('last time');
+  });
+
+  it('suggests nothing when the label has never been used', () => {
+    accounts = [];
+    labels = [{ label: 'coffee', category_id: 'c1', uses: 4 }];
+    render(<QuickAdd open onClose={() => {}} />);
+
+    fireEvent.change(description(), { target: { value: 'Dentist' } });
+    expect(chipSelected('Fun')).toBe(false);
   });
 });
