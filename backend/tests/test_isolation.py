@@ -33,7 +33,7 @@ def test_user_cannot_reach_another_users_transaction(client: TestClient) -> None
     tx_id = created.json()["id"]
 
     # Bob's list never includes Alice's rows
-    assert client.get("/transactions", headers=_h(bob)).json() == []
+    assert client.get("/transactions", headers=_h(bob)).json()["items"] == []
 
     # Bob is told it does not exist (404), not that it's forbidden (403)
     assert (
@@ -45,6 +45,6 @@ def test_user_cannot_reach_another_users_transaction(client: TestClient) -> None
     assert client.delete(f"/transactions/{tx_id}", headers=_h(bob)).status_code == 404
 
     # Alice still owns it, unmodified
-    alice_list = client.get("/transactions", headers=_h(alice)).json()
+    alice_list = client.get("/transactions", headers=_h(alice)).json()["items"]
     assert len(alice_list) == 1
     assert alice_list[0]["amount_cents"] == 4200

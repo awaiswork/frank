@@ -268,7 +268,7 @@ def test_a_reconciliation_is_visible_in_the_activity_list(client: TestClient) ->
         json={"actual_balance_cents": 995_00},
     )
 
-    rows = client.get("/transactions", headers=_h(token)).json()
+    rows = client.get("/transactions", headers=_h(token)).json()["items"]
     assert len(rows) == 1
     assert rows[0]["kind"] == "adjustment_down"
     assert rows[0]["amount_cents"] == 5_00
@@ -286,7 +286,7 @@ def test_reconciling_to_the_same_balance_writes_nothing(client: TestClient) -> N
         json={"actual_balance_cents": 1_000_00},
     )
     assert res.status_code == 200
-    assert client.get("/transactions", headers=_h(token)).json() == []
+    assert client.get("/transactions", headers=_h(token)).json()["items"] == []
 
 
 def test_a_reconciliation_is_not_spending(client: TestClient) -> None:

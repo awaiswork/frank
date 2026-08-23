@@ -119,6 +119,17 @@ export interface TransactionCreate {
   category_id?: string | null;
 }
 
+/** One page of transactions, and enough to know it is one — see `TransactionsPage`
+ *  on the server for why the count is not `items.length`. */
+export interface TransactionsPage {
+  items: Transaction[];
+  /** Matching the filters, ignoring pagination. What the month actually holds. */
+  total: number;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+}
+
 export interface Notifications {
   weekly_digest: boolean;
   /** 0 = Monday, matching Python's `date.weekday()` and the server's CHECK. */

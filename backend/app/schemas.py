@@ -408,6 +408,30 @@ class TransactionOut(BaseModel):
     created_at: dt.datetime
 
 
+class TransactionsPage(BaseModel):
+    """One page of transactions, and enough to know it *is* one page.
+
+    A bare list could not say so, and nothing asked: the client requested page 1 and
+    rendered whatever came back, so a month with more than `page_size` entries showed
+    its most recent ones and looked complete. The export beside it wrote the same rows
+    to a CSV and labelled them "N transactions in August" — a count that was true about
+    the array and false about the month.
+
+    `total` is therefore counted over the filters and *not* the page, because that is the
+    number a caller is tempted to take from `len(items)`. Giving it to them is cheaper
+    than hoping they notice they shouldn't.
+    """
+
+    items: list[TransactionOut]
+    #: Matching the filters, ignoring pagination. What the month actually holds.
+    total: int
+    page: int
+    page_size: int
+    #: Derived here rather than left to the caller: `len(items) == page_size` is the
+    #: obvious client-side guess and it is wrong on an exactly-full last page.
+    has_more: bool
+
+
 # --- Budgets -----------------------------------------------------------------
 
 

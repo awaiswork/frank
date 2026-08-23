@@ -1,6 +1,12 @@
 /** TanStack Query hooks — one place per resource (technical-plan.md §9). */
 
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { apiFetch, json } from './client';
 import type {
   Account,
@@ -22,6 +28,7 @@ import type {
   Recurring,
   RecurringCreate,
   Transaction,
+  TransactionsPage,
   TransactionCreate,
   Upcoming,
   User,
@@ -147,14 +154,64 @@ export interface TransactionFilters {
   q?: string;
 }
 
+function transactionsUrl(filters: TransactionFilters, page?: number): string {
+  return `/transactions${qs({
+    month: filters.month,
+    category_id: filters.categoryId,
+    q: filters.q,
+    page: page && page > 1 ? String(page) : undefined,
+  })}`;
+}
+
+/**
+ * The first page, for the screens that only ever wanted a handful — Home's five most
+ * recent, and QuickAdd's category ranking. They read `.items`; the count beside them, if
+ * they ever grow one, must come from `.total`.
+ */
 export function useTransactions(filters: TransactionFilters) {
   return useQuery({
     queryKey: ['transactions', filters],
-    queryFn: () =>
-      apiFetch<Transaction[]>(
-        `/transactions${qs({ month: filters.month, category_id: filters.categoryId, q: filters.q })}`,
-      ),
+    queryFn: () => apiFetch<TransactionsPage>(transactionsUrl(filters)),
   });
+}
+
+/**
+ * Every page, fetched as the reader asks for them.
+ *
+ * The month list used this endpoint's first page and rendered it as the month. Nothing
+ * said otherwise — the response was a bare array and fifty of anything looks like a lot —
+ * so a busy month silently lost its older days. `has_more` comes from the server rather
+ * than from `items.length === page_size`, which is wrong on an exactly-full last page.
+ */
+export function useTransactionPages(filters: TransactionFilters) {
+  return useInfiniteQuery({
+    queryKey: ['transactions', 'paged', filters],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => apiFetch<TransactionsPage>(transactionsUrl(filters, pageParam)),
+    getNextPageParam: (last) => (last.has_more ? last.page + 1 : undefined),
+  });
+}
+
+/**
+ * Every transaction matching the filters, in one array — for the CSV export, which has
+ * to cover the month or misreport it.
+ *
+ * Deliberately not a hook: it runs on a click, not on a render, and a query that pulls
+ * an unbounded number of pages should be something a caller asks for once rather than
+ * something a screen holds. The cap is a guard against a filter that matches far more
+ * than anyone meant to export, not a limit anyone should hit.
+ */
+export async function fetchAllTransactions(
+  filters: TransactionFilters,
+  maxPages = 200,
+): Promise<{ rows: Transaction[]; complete: boolean }> {
+  const rows: Transaction[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const body = await apiFetch<TransactionsPage>(transactionsUrl(filters, page));
+    rows.push(...body.items);
+    if (!body.has_more) return { rows, complete: true };
+  }
+  return { rows, complete: false };
 }
 
 export function useCreateTransaction() {

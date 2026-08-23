@@ -106,8 +106,8 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
   // A refund undoes an expense, so it picks from the expense categories.
   const categoryKind: Kind = kind === 'income' ? 'income' : 'expense';
   const ranked = useMemo(
-    () => rankCategories(categories.data ?? [], transactions.data ?? [], categoryKind),
-    [categories.data, transactions.data, categoryKind],
+    () => rankCategories(categories.data ?? [], transactions.data?.items ?? [], categoryKind),
+    [categories.data, transactions.data?.items, categoryKind],
   );
   const visible = showAllCategories ? ranked : ranked.slice(0, TOP_CATEGORIES);
   const cents = money.parseAmount(amount);
