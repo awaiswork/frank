@@ -39,6 +39,24 @@ export interface Category {
   name: string;
   kind: Kind;
   color: string | null;
+  /** How much is filed under it. Sent so deleting one can say what it will do —
+   *  the rows do not vanish, they lose their category. */
+  transaction_count: number;
+  budget_count: number;
+  recurring_count: number;
+}
+
+export interface CategoryCreate {
+  name: string;
+  kind?: Kind;
+  color?: string | null;
+}
+
+export interface CategoryUpdate {
+  name?: string;
+  color?: string | null;
+  /** Only accepted while nothing is filed under it. */
+  kind?: Kind;
 }
 
 /** `person` is someone you have lent to or borrowed from. One type rather than a

@@ -17,6 +17,8 @@ import type {
   AssetGroup,
   BudgetActual,
   Category,
+  CategoryCreate,
+  CategoryUpdate,
   DailyNote,
   Features,
   Goal,
@@ -145,6 +147,45 @@ export function useCategories() {
     queryKey: ['categories'],
     queryFn: () => apiFetch<Category[]>('/categories'),
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+/**
+ * Creating, editing and removing a category all invalidate money, not just the category
+ * list. A rename changes what every chart's legend says, a merge moves spending from one
+ * slice to another, and a delete empties a budget — so the figures downstream are stale
+ * the moment any of these succeeds.
+ */
+function categoryChanged(client: QueryClient) {
+  void client.invalidateQueries({ queryKey: ['categories'] });
+  invalidateMoney(client);
+}
+
+export function useCreateCategory() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CategoryCreate) =>
+      apiFetch<Category>('/categories', { method: 'POST', body: json(body) }),
+    onSuccess: () => categoryChanged(client),
+  });
+}
+
+export function useUpdateCategory() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: CategoryUpdate & { id: string }) =>
+      apiFetch<Category>(`/categories/${id}`, { method: 'PATCH', body: json(body) }),
+    onSuccess: () => categoryChanged(client),
+  });
+}
+
+/** `into` merges rather than deletes — see the router for what happens to budgets. */
+export function useDeleteCategory() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, into }: { id: string; into?: string }) =>
+      apiFetch<void>(`/categories/${id}${into ? `?into=${into}` : ''}`, { method: 'DELETE' }),
+    onSuccess: () => categoryChanged(client),
   });
 }
 

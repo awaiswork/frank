@@ -348,6 +348,25 @@ class UnsubscribeIn(BaseModel):
     token: str = Field(min_length=1, max_length=512)
 
 
+#: `#RRGGBB`, or nothing. Validated because the value is interpolated straight into a
+#: `style` attribute on the client, and because a colour it cannot parse renders as the
+#: fallback grey — which looks like a category that failed rather than one with no colour.
+HEX_COLOR = r"^#[0-9A-Fa-f]{6}$"
+
+
+class CategoryCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    kind: Kind = "expense"
+    color: str | None = Field(default=None, pattern=HEX_COLOR)
+
+
+class CategoryUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    color: str | None = Field(default=None, pattern=HEX_COLOR)
+    #: Only while nothing is filed under it — see `routers/categories.update_category`.
+    kind: Kind | None = None
+
+
 class CategoryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -355,6 +374,12 @@ class CategoryOut(BaseModel):
     name: str
     kind: Kind
     color: str | None
+    #: How much is filed under it. Sent so that deleting one can say what it will do
+    #: rather than doing it quietly — the rows do not vanish, they lose their category,
+    #: and that is worth reading before confirming.
+    transaction_count: int = 0
+    budget_count: int = 0
+    recurring_count: int = 0
 
 
 class TransactionCreate(BaseModel):

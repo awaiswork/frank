@@ -165,7 +165,7 @@ export function Home() {
                     <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
                       <span
                         className="h-[9px] w-[9px] rounded-full"
-                        style={{ background: categoryColor(b.category_name) }}
+                        style={{ background: categoryColor(b.category_name, b.color) }}
                       />
                       {b.category_name}
                     </div>
