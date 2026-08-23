@@ -433,6 +433,68 @@ class TransactionOut(BaseModel):
     created_at: dt.datetime
 
 
+#: A single import request is capped. Not a business rule — a guard, so one dropped file
+#: cannot turn into thousands of inserts on a free-tier instance. The client sends
+#: batches; the user sees one number.
+IMPORT_MAX_ROWS = 500
+
+
+class ImportRow(BaseModel):
+    """One line of a statement, already parsed into fields by the client.
+
+    Parsing happens in the browser deliberately. A statement is the most sensitive file
+    this app will ever touch, and keeping it client-side until the user has looked at what
+    would be created means the server never receives the ones they chose not to import —
+    and there is no upload endpoint, no temporary file, and nothing to clean up.
+
+    Kinds are narrowed to what a statement line can be. A transfer is two accounts and
+    cannot be read off one side of one statement, so it is not offered here: importing one
+    as a transfer would need a counter account nobody stated.
+    """
+
+    occurred_on: dt.date
+    amount_cents: int = Field(gt=0)
+    description: str = Field(min_length=1, max_length=500)
+    kind: Literal["expense", "income", "refund"] = "expense"
+    category_id: uuid.UUID | None = None
+    merchant: str | None = Field(default=None, max_length=200)
+
+
+class ImportIn(BaseModel):
+    rows: list[ImportRow] = Field(min_length=1, max_length=IMPORT_MAX_ROWS)
+    #: Which account these lines belong to. One statement is one account, so it is stated
+    #: once rather than per row — and it is what makes duplicate detection meaningful.
+    account_id: uuid.UUID | None = None
+    #: Rows the caller has been told look like duplicates and has chosen to import anyway.
+    #: Indices into `rows`, so saying "keep this one" survives a re-check.
+    allow_duplicates: list[int] = Field(default_factory=list)
+
+
+class ImportMatch(BaseModel):
+    """A row that looks like something already on file."""
+
+    index: int
+    existing_id: uuid.UUID
+    existing_description: str
+    occurred_on: dt.date
+    amount_cents: int
+
+
+class ImportResult(BaseModel):
+    """What happened, or — with `dry` — what would.
+
+    `duplicates` is advisory and never enforced. Two identical coffees on one day is a
+    real thing that really happens, so a unique constraint here would refuse honest data;
+    the app's job is to point at the pair and let the person say which it is.
+    """
+
+    imported: int
+    #: Rows that matched something already on file and were left alone.
+    skipped: int
+    duplicates: list[ImportMatch]
+    dry: bool
+
+
 class LabelSuggestion(BaseModel):
     """A label the user has typed before, and the category they filed it under.
 

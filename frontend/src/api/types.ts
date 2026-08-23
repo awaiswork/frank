@@ -157,6 +157,32 @@ export interface LabelSuggestion {
   uses: number;
 }
 
+/** One statement line, ready to send. Mirrors `ImportRow` on the server. */
+export interface ImportRow {
+  occurred_on: string;
+  amount_cents: number;
+  description: string;
+  kind?: 'expense' | 'income' | 'refund';
+  category_id?: string | null;
+  merchant?: string | null;
+}
+
+/** A row that looks like something already on file. Advisory — never enforced. */
+export interface ImportMatch {
+  index: number;
+  existing_id: string;
+  existing_description: string;
+  occurred_on: string;
+  amount_cents: number;
+}
+
+export interface ImportResult {
+  imported: number;
+  skipped: number;
+  duplicates: ImportMatch[];
+  dry: boolean;
+}
+
 export interface Notifications {
   weekly_digest: boolean;
   /** 0 = Monday, matching Python's `date.weekday()` and the server's CHECK. */

@@ -521,7 +521,7 @@ class Transaction(UUIDPk, Timestamped, Base):
         CheckConstraint("fx_rate > 0", name="ck_transactions_fx_rate_positive"),
         CheckConstraint("base_amount_cents > 0", name="ck_transactions_base_amount_positive"),
         CheckConstraint(
-            "source IN ('manual','nl_parse','reconcile','recurring')",
+            "source IN ('manual','nl_parse','reconcile','recurring','import')",
             name="ck_transactions_source",
         ),
         Index("ix_transactions_user_occurred", "user_id", text("occurred_on DESC")),
