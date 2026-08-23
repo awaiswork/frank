@@ -12,7 +12,7 @@ import datetime as dt
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import ColumnElement, case, func, select
+from sqlalchemy import ColumnElement, case, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import Subquery
 
@@ -128,6 +128,65 @@ class CategorySpend:
     category_name: str | None
     color: str | None
     spent_cents: int
+
+
+@dataclass(frozen=True)
+class MonthTotals:
+    """What came in, what went out, and the difference — for one period.
+
+    The plainest question a money app can be asked, and until now the only place close to
+    answering it was `safe_to_spend`, which is a *forecast* and deliberately not this: it
+    subtracts budgets still unspent and money reserved for goals. Someone asking "what did
+    August actually do" wants the two figures and their difference, with nothing modelled.
+
+    `spent_cents` is the same signed sum every other spending figure uses, so refunds
+    subtract and the number can legitimately be negative in a month of returns.
+
+    `net_cents` is `income − spent`. Transfers and corrections are outside both by
+    allow-list, which is what makes the pair meaningful: moving your own money between
+    accounts is not a month that went well, and neither is the ledger admitting it drifted.
+    """
+
+    month: dt.date
+    income_cents: int
+    spent_cents: int
+    net_cents: int
+    #: How many entries the pair is drawn from. A net of zero from nothing and a net of
+    #: zero from two hundred entries are different answers to the same question.
+    entry_count: int
+
+
+def month_totals(db: Session, user_id: uuid.UUID, month_start: dt.date) -> MonthTotals:
+    """Income, spending and their difference, for one period. Nothing modelled."""
+    start, end = month_bounds(month_start)
+    window = (
+        Transaction.user_id == user_id,
+        Transaction.occurred_on >= start,
+        Transaction.occurred_on < end,
+    )
+    row = db.execute(
+        select(
+            select(func.coalesce(func.sum(Transaction.base_amount_cents), 0))
+            .where(*window, Transaction.kind == "income")
+            .scalar_subquery()
+            .label("income"),
+            select(_spent()).where(*window, _is_spend()).scalar_subquery().label("spent"),
+            select(func.count())
+            .select_from(Transaction)
+            .where(*window, or_(_is_spend(), Transaction.kind == "income"))
+            .scalar_subquery()
+            .label("entries"),
+        )
+    ).one()
+
+    income, spent = int(row.income), int(row.spent)
+    return MonthTotals(
+        month=start,
+        income_cents=income,
+        spent_cents=spent,
+        net_cents=income - spent,
+        entry_count=int(row.entries),
+    )
 
 
 def spend_by_category(db: Session, user_id: uuid.UUID, month_start: dt.date) -> list[CategorySpend]:

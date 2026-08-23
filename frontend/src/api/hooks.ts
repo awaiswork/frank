@@ -31,7 +31,11 @@ import type {
   NetWorth,
   NlDraft,
   Notifications,
+  AssetContribution,
+  AssetFlow,
+  Portfolio,
   Recurring,
+  ReconcileTreatment,
   RecurringCreate,
   Transaction,
   TransactionsPage,
@@ -103,10 +107,27 @@ export function useLend() {
 export function useReconcileAccount() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, actualBalanceCents }: { id: string; actualBalanceCents: number }) =>
+    mutationFn: ({
+      id,
+      actualBalanceCents,
+      treatment,
+      categoryId,
+    }: {
+      id: string;
+      actualBalanceCents: number;
+      // Optional so an existing caller keeps the old behaviour rather than silently
+      // starting to write spending — the server defaults to `correction` for the same
+      // reason.
+      treatment?: ReconcileTreatment;
+      categoryId?: string | null;
+    }) =>
       apiFetch<Account>(`/accounts/${id}/reconcile`, {
         method: 'POST',
-        body: json({ actual_balance_cents: actualBalanceCents }),
+        body: json({
+          actual_balance_cents: actualBalanceCents,
+          treatment,
+          category_id: categoryId ?? undefined,
+        }),
       }),
     // Writes a transaction, so it moves everything a transaction moves — including the
     // activity list, where the correction has to be visible.
@@ -374,6 +395,70 @@ export function useUpdateNotifications() {
 }
 
 // --- Assets and net worth ----------------------------------------------------
+
+/**
+ * What everything is worth against what went into it.
+ *
+ * A gain here is **on paper**. It is not income, it never reaches safe-to-spend, and it
+ * must not: a fund rising does not give anybody more money to spend this month.
+ */
+export function usePortfolio(group?: AssetGroup) {
+  return useQuery({
+    queryKey: ['portfolio', group ?? 'all'],
+    queryFn: () => apiFetch<Portfolio>(`/assets/portfolio${group ? `?group=${group}` : ''}`),
+  });
+}
+
+export function useAssetContributions(assetId: string | null) {
+  return useQuery({
+    queryKey: ['assets', assetId, 'contributions'],
+    queryFn: () => apiFetch<AssetContribution[]>(`/assets/${assetId}/contributions`),
+    enabled: assetId !== null,
+  });
+}
+
+/**
+ * Money into an asset, or back out of it.
+ *
+ * Invalidates the portfolio and net worth, but nothing that counts spending — a
+ * contribution moves no balance and reaches no aggregate, which is exactly what makes
+ * double-counting against the cash side impossible.
+ */
+export function useAddContribution() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      assetId,
+      ...body
+    }: {
+      assetId: string;
+      kind: AssetFlow;
+      amount_cents: number;
+      occurred_on?: string;
+      note?: string | null;
+    }) =>
+      apiFetch<AssetContribution>(`/assets/${assetId}/contributions`, {
+        method: 'POST',
+        body: json(body),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['portfolio'] });
+      void client.invalidateQueries({ queryKey: ['assets'] });
+    },
+  });
+}
+
+export function useDeleteContribution() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ assetId, id }: { assetId: string; id: string }) =>
+      apiFetch<void>(`/assets/${assetId}/contributions/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['portfolio'] });
+      void client.invalidateQueries({ queryKey: ['assets'] });
+    },
+  });
+}
 
 export function useAssets() {
   return useQuery({ queryKey: ['assets'], queryFn: () => apiFetch<Asset[]>('/assets') });

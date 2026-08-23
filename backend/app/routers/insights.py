@@ -12,11 +12,13 @@ from app.schemas import (
     CategoryMoMOut,
     CategorySpendOut,
     InsightsSummaryOut,
+    MonthTotalsOut,
     SafeToSpendOut,
 )
 from app.services.aggregates import (
     daily_burn_rate,
     month_over_month_by_category,
+    month_totals,
     parse_month,
     safe_to_spend,
     spend_by_category,
@@ -34,6 +36,7 @@ def summary(
 ) -> InsightsSummaryOut:
     month_start = parse_month(month, today=today)
 
+    totals = month_totals(db, user.id, month_start)
     safe = safe_to_spend(db, user.id, user.monthly_income_cents, month_start, today=today)
     spend = spend_by_category(db, user.id, month_start)
     burn = daily_burn_rate(db, user.id, today=today)
@@ -41,6 +44,7 @@ def summary(
 
     return InsightsSummaryOut(
         month=month_start.strftime("%Y-%m"),
+        totals=MonthTotalsOut.model_validate(totals),
         safe_to_spend=SafeToSpendOut.model_validate(safe),
         spend_by_category=[CategorySpendOut.model_validate(r) for r in spend],
         daily_burn=BurnRateOut.model_validate(burn),
