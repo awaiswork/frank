@@ -4,6 +4,11 @@ The plan for taking Frankly from a spend tracker to the app that holds the whole
 financial picture: accounts, transfers, recurring items, net worth, lending, and
 eventually multi-currency.
 
+**That roadmap is finished** (§4, phases 0–8, less the optional 7). §5 records what
+shipped after it, from reviewing the built app rather than from the plan — mostly
+corrections the plan never anticipated, because the roadmap was written against a
+codebase that did not yet have the surfaces the bugs lived on.
+
 This file is the durable record. `CLAUDE.md` holds invariants that are already true of
 the code; this holds what is *going* to be true, why the order is what it is, and what
 was deliberately rejected. Anything decided here and later contradicted needs a reason
@@ -40,12 +45,32 @@ for review → approve → implement → diff → review → tests → stop.
 | 8a | Multi-currency groundwork (invisible) | M | **Done** |
 | 8b | Foreign entry, rates, and the UI | L | **Done** |
 
+The roadmap above is closed. Phase 7 was never built and is not scheduled — see §5.
+
+### Beyond the roadmap — shipped 2026-08-23
+
+Eight changes that came out of a review of the finished app rather than the original
+plan. The first three are bugs the roadmap never anticipated, and the ordering is
+deliberate: nothing new was built until the app stopped stating figures it could not
+justify. Detail in §5.
+
+| # | Scope | Merged | Migration |
+| --- | --- | --- | --- |
+| 1 | Currency correctness, and locking the reporting currency | #23 | — |
+| 2 | Pagination — the month list and export stop truncating silently | #24 | — |
+| 3 | Custom categories: create, rename, recolour, delete, merge | #25 | — |
+| 4 | Category memory — the ledger remembers where a label goes | #26 | — |
+| 5 | Statement import, with advisory duplicate detection | #27 | **0019** |
+| 6 | PWA — installable, opens before the server wakes | #28 | — |
+| 7 | Detecting the subscriptions nobody declared | #29 | — |
+| 8 | Full data export, and account deletion | #30 | — |
+
 ---
 
 ## 2. Invariants this expansion adds
 
-Each moves into `CLAUDE.md` as the phase that establishes it lands. They are listed
-here first so the reasoning survives even if a phase slips.
+Each moves into `CLAUDE.md` as the work that establishes it lands. They are listed here
+first so the reasoning survives even if a phase slips.
 
 - **Direction filters on `transactions.kind` are always positive equality.** Never
   `!=`, never `NOT IN`. Today all six aggregates that touch transactions are written
@@ -70,6 +95,30 @@ here first so the reasoning survives even if a phase slips.
 - **Home is a glance.** Any addition is paired with a removal. There is no global
   account filter — Home is all-accounts, unconditionally.
 
+Added by the tranche of 2026-08-23:
+
+- **The reporting currency is fixed once anything is denominated in it.** Every
+  `base_amount_cents` is frozen in it at write time and every report sums that column,
+  with nothing on the row recording which unit it holds. Changing it does not restate
+  history — it puts two currencies in one column, undetectably. Settable while the ledger
+  is empty, refused afterwards; `/me` reports `currency_locked` so the client states the
+  rule rather than discovering it.
+- **A list that is a page has to say so.** Any endpoint returning a capped slice returns
+  the total over the same filters. `len(items)` is what a caller reaches for, and it is
+  the wrong number; giving them the right one is cheaper than hoping they notice.
+- **Duplicate detection is advisory, never a constraint.** Two identical coffees on one
+  day is real. A unique key would make the second unrepresentable — refusing honest data
+  to prevent a mistake. Report the match, skip by default, allow it anyway.
+- **Never cache money on the client.** The service worker caches the shell and nothing
+  from the API. A cached balance is a confidently wrong number, and offline it is as
+  stale as the last signal while looking exactly like fact.
+- **What the export ships is named column by column.** `SELECT *` would export the next
+  secret column somebody adds. And every column not exported is named too, with a reason,
+  so a new one fails the suite until somebody decides which it is.
+- **Suggestions state their evidence, not their conclusion.** Anything the app infers —
+  a category, a subscription — shows what it inferred it from and is never applied
+  without a tap.
+
 ---
 
 ## 3. One-way-door register
@@ -88,9 +137,18 @@ real edge cases, not a refactor.
 | 7 | Splits | **Shape decided, build deferred.** If splits ever happen the answer is a `transaction_lines` child table. Parent/child transactions must not be built as a stopgap — the two models are incompatible. |
 | 8 | Account currency | **`accounts.currency CHAR(3) NOT NULL` from Phase 1**, constrained to the user's base currency until Phase 8. This is the only multi-currency groundwork that must land early: currency is an account's identity, and adding it later means auditing every query that silently assumed homogeneity. |
 
+Decided 2026-08-23, same standing:
+
+| # | Decision | Ruling |
+| --- | --- | --- |
+| 9 | Can the reporting currency change? | **No, once anything is denominated in it.** Moving it for real is a conversion of every stored row — a migration with a rate policy, not a PATCH. |
+| 10 | Which currencies are accepted at all | **Those the ECB publishes rates for, less the zero-decimal ones.** A reporting currency must be one we can price other money against; and a currency with no minor unit has no representation in a ledger that is integer cents end to end, so it is refused rather than mangled. |
+| 11 | Where a statement is parsed | **In the browser.** The server never receives rows the user chose not to import, there is no upload endpoint, no temporary file, nothing in a request log. |
+| 12 | Category memory: stored rules or derived? | **Derived from the ledger.** A rules table is a second copy of a fact the transactions already hold, and the two diverge the moment somebody recategorises a row. |
+
 Reversible, defer freely: recurring cadence model, digest content and cadence, IOU UI,
 allocation buckets, FX provider choice, investment tracking depth, whether `/more`
-becomes a route.
+becomes a route, the detector's thresholds, the CSV column-hint list.
 
 ---
 
@@ -682,7 +740,149 @@ mostly unrelated churn.
 
 ---
 
-## 5. Cut and deferred — with reasons, so it isn't re-litigated
+## 5. Beyond the roadmap — 2026-08-23
+
+Eight changes from a review of the finished app. The order matters: the first three are
+corrections, and nothing new was added until the app stopped stating figures it could not
+justify.
+
+### 1 — Currency correctness, and the reporting-currency lock · #23
+
+The backend had been multi-currency since 8b; the client printed `€` over all of it. The
+symbol was the smaller half.
+
+`PATCH /me` accepted any three characters and wrote them straight to `users.currency`.
+Because every `base_amount_cents` is frozen in that currency at write time and every
+report sums that column, switching EUR→GBP did not restate anything — it mixed two units
+in one column, and **no figure anywhere could detect it**. `XYZ` was accepted too, which
+makes foreign entry impossible because no rate can reach it.
+
+- Currency is settable while the ledger is empty and refused afterwards; `/me` carries
+  `currency_locked` so Settings states the rule rather than offering a doomed change.
+- Accepted set = ECB-published, less zero-decimal currencies (JPY, KRW, ISK), which are
+  **refused rather than mangled** — a yen is not a hundred of anything.
+- `formatMoney` takes a required currency, so the compiler enumerated the call sites.
+  Conventions come from a table, not `Intl.NumberFormat`, whose output moves with the ICU
+  version and would have restyled every existing euro figure. EUR renders byte-for-byte
+  as before. A symbol appears only where it names one currency; the rest show ISO codes.
+- Settings gained a working currency picker — the feature the hardcoding blocked.
+
+Found on the way: the amount parser read `1,234.56` as one and a fifth, and `useMoney`
+reaching for `useAuth` made every component that renders a figure untestable.
+
+### 2 — The month list and export stop claiming to be the whole month · #24
+
+`GET /transactions` was capped at fifty and returned a bare array. The client asked for
+page one and stopped, so a busy month showed its most recent fifty with a clean bottom
+edge and no hint. The export wrote the same fifty to a CSV labelled *"N transactions in
+August"* — both halves drawn from the same truncated array, agreeing with each other and
+disagreeing with the month.
+
+Now an envelope with a `total` counted over the same filters, built in one helper because
+a count computed with slightly different filters is worse than none. `has_more` is derived
+server-side: `items.length === page_size` is wrong on an exactly-full last page.
+
+### 3 — Custom categories · #25
+
+`routers/categories.py` was one GET whose docstring said custom categories were out of
+scope. Budgets are keyed on a category, so the seed list was the permanent list. **No
+migration needed** — the table and all three foreign keys were already right.
+
+Three decisions the schema did not force: `kind` is fixed once anything is filed under it
+(a transaction carries its own kind, so flipping the category's files groceries under an
+income heading); deleting states its consequences, so `GET /categories` carries usage
+counts; and **merging is first-class**, with clashing budgets **summed** — two allowances
+for two things that are now one thing, the only answer leaving the month's total
+unchanged. (Deliberately unlike `aggregates._reserved`, which takes a max: there the two
+figures describe the *same* commitment.)
+
+Surfaced: `categoryColor` resolved by name only, so every user-made category rendered in
+the same grey as "uncategorised".
+
+### 4 — Category memory · #26
+
+`GET /transactions/labels` returns each label typed and the category it was filed under —
+**derived, never stored**, so recategorising *is* the correction and no second copy can go
+stale. Frequency first, recency second: one mis-tap must not retrain it, a settled change
+of habit must eventually win. Learns from an allow-list of kinds, so a reconciliation
+teaches nothing. Matching is exact, then a unique prefix, only for labels seen more than
+once, never below three characters — an ambiguous guess landing on the wrong category is
+worse than no guess.
+
+Two bugs found: collapsing "not chosen" and "chosen: none" into one null made a suggested
+chip impossible to turn off; and the ambiguity test passed for the wrong reason, its
+prefix too short to reach the check it claimed to test.
+
+### 5 — Statement import · #27 · **migration 0019**
+
+Typing was the only way in. The file is parsed **in the browser** — the most sensitive
+file this app touches never reaches the server unless the user confirms it, and there is
+no upload endpoint, temporary file or request-log entry. Parser is hand-rolled: sixty
+lines of RFC 4180 beats a dependency on that format.
+
+Duplicate detection is advisory. **A match claims its counterpart** — one existing row can
+account for only one imported row, or a file holding two identical coffees against a
+ledger holding one reports both and silently drops a real transaction.
+
+Refuses to guess three things: which way amounts point, day-first vs month-first
+(`03/04/2026` is two dates and the string cannot say which), and what is a duplicate.
+Unreadable lines are listed, never skipped.
+
+`0019` widens the `source` CHECK to allow `'import'`. Additive; old code never writes the
+new value, so a rollout with mixed images is unaffected.
+
+### 6 — PWA · #28 · **changes `frontend/vercel.json`**
+
+`frontend/public/` held one file: a favicon. No manifest, no icons, no service worker, on
+a phone-first app in front of an instance that sleeps.
+
+**The worker never caches the API.** Not briefly, not stale-while-revalidate. A cached
+balance is a confidently wrong number. That decision is made by method and destination
+rather than by matching the API hostname, because `VITE_API_URL` differs between
+production and a preview — a hardcoded host would be right in one and silently wrong in
+the other, caching live financial data on previews.
+
+Icons are rendered from `favicon.svg`'s geometry by a signed-distance rasteriser with a
+hand-rolled PNG writer: stdlib only, byte-identical anywhere, which matters for committed
+files. `vercel.json` gained a no-cache header for `sw.js` and the manifest.
+
+### 7 — Detecting undeclared subscriptions · #29
+
+The first thing in the app that says something the user did not already know, from
+arithmetic alone. `recurring_templates` only knows what was typed in; the forgotten
+subscriptions are the ones never entered.
+
+The discriminator is the **amount** — groceries have a perfect weekly rhythm, so cadence
+alone reports the weekly shop as a €68 subscription. Bar is deliberately high: three
+occurrences minimum, every gap fitting the cadence rather than the average, and still
+running. Income and transfers excluded by allow-list. States its evidence, creates
+nothing without a tap, and a template added from a suggestion starts on the next expected
+date so it cannot materialise a charge that has not happened.
+
+### 8 — Data ownership · #30
+
+Holding somebody's whole financial history is only defensible if leaving is easy. There
+was no `DELETE /me` at all, and the only export was a month of transactions as a CSV — a
+report, not your data.
+
+The export's two failure modes pull against each other: shipping a credential is severe,
+so every exported column is named; omitting somebody's data is quieter and is the same
+dishonesty as the truncated CSV, so **every column not exported is named too**, with a
+reason. A new column fails the suite until somebody decides which it is. Writing that test
+is what caught `asset_valuations` missing from the export entirely.
+
+`fx_rate` leaves as a string, not a float — it is exact in the database and this file is
+the copy somebody keeps.
+
+Deletion is confirmed by typing the email address, not the password: a Google sign-in has
+none, and locking those people out would be the app keeping data because somebody could
+not phrase the request. `transactions.account_id` is RESTRICT, so the cascade reaches
+accounts and transactions by two paths; Postgres resolves the ordering and a test pins
+that it does.
+
+---
+
+## 6. Cut and deferred — with reasons, so it isn't re-litigated
 
 - **Display-only currency conversion.** Cut. Converting historical totals at today's rate
   produces a number that looks authoritative and is wrong — the same class of failure as
@@ -700,6 +900,20 @@ mostly unrelated churn.
 - **Pending vs cleared.** Skipped. With manual entry the reconcile action covers the same
   drift more cheaply.
 - **Bank / open-banking integration, price feeds, broker integrations.** Out of scope.
+- **An offline write queue.** Deferred, with a precondition rather than a date. Replaying
+  a queued POST is only safe once the server can recognise a retry it has already applied;
+  without that, a request that succeeded before the connection dropped is logged twice —
+  the duplicate problem from statement import, on a surface nobody is watching. It needs
+  an idempotency key on the write path first. The PWA caches the shell only, so the app
+  opens offline and says so rather than showing stale money.
+- **A minor-unit exponent per currency.** Deferred. Every money column is integer *cents*,
+  so JPY, KRW and ISK are refused rather than stored wrongly. Supporting them properly
+  means threading an exponent through every write, format and parse — real work, not a
+  lookup table. Named in `core/currencies.ZERO_DECIMAL` so the omission reads as a
+  decision.
+- **Importing a Frankly export back in.** Not built. The export carries `format_version`
+  so a future importer can refuse a document it does not understand, but nothing reads
+  one today — round-tripping needs an answer for what happens to ids that already exist.
 - **A persistent global account switcher.** Rejected. A sticky filter makes every number
   on every screen ambiguous — someone leaves it on "Current", reads a safe-to-spend that
   excludes their savings, and gets no signal they are looking at a slice. Account
@@ -707,7 +921,7 @@ mostly unrelated churn.
 
 ---
 
-## 6. Known pre-existing bugs
+## 7. Known pre-existing bugs
 
 Independent of this expansion, but several get worse once accounts exist.
 
@@ -720,11 +934,15 @@ Independent of this expansion, but several get worse once accounts exist.
 | `savings_goals.archived_at` ORM/migration drift | The model passes no type and infers naive `DateTime()`; the migration created `timestamptz`. Tests build from ORM metadata, production from migrations, so the two disagree. | Phase 0a |
 | Month arithmetic implemented six times | `aggregates.month_bounds`, `transactions._month_range`, `advisor.py`, `daily.py`, `_elapsed_fraction`, and three more in `seed_demo.py`. The frontend has its own in `lib/date.ts`, mixing UTC and local. | Phase 0a for every runtime path. `seed_demo.py` (standalone script, no coverage) and the frontend's `lib/date.ts` are still separate — unscheduled. |
 | No per-user timezone | `dt.date.today()` is server-local in eight places and decides the daily note's date, the streak, the burn window and the default month. | Phase 0b |
+| The reporting currency was mutable | `PATCH /me` wrote any three characters to `users.currency`, while every `base_amount_cents` is frozen in it at write time and every report sums that column. Switching currency mixed two units in one column with nothing on the row to tell them apart, and no figure could detect it. Reachable without any UI. | **Fixed** — settable only while the ledger is empty; 409 afterwards; `/me` reports `currency_locked`. Accepted set narrowed to what the ECB prices, less zero-decimal currencies. |
+| The month list and CSV export truncated silently | `PAGE_SIZE = 50` with a client that never sent `page`. The list ended with a clean edge and no hint; the export wrote the same fifty rows under a label naming the month. | **Fixed** — the endpoint returns a `total` over the same filters and a server-derived `has_more`; the list paginates and states both figures; the export fetches every page. |
+| Custom categories rendered grey | `categoryColor` resolved by name only and fell back to `var(--muted)` — the shade used for *uncategorised* — so any category the user made looked broken from the moment it existed. Latent until categories became creatable. | **Fixed** — falls through to the stored hex, mapping palette values back to theme tokens so a custom category themes like a seeded one. |
+| `asset_valuations` was absent from the data export | Found only by writing the completeness test: the table hangs off `assets` rather than `users`, so a user-scoped dump missed it entirely. | **Fixed** — parent relationships are declared once in `VIA_PARENT`; the drift test asserts every column of every exported model is exported or deliberately excluded. |
 | Migrations are never proven to match the models | Tests build the schema from `Base.metadata.create_all`; CI separately proves migrations *apply*. Nothing checks they agree. | Phase 0a |
 
 ---
 
-## 7. Free-tier constraints
+## 8. Free-tier constraints
 
 | Concern | Reality |
 | --- | --- |
@@ -738,14 +956,18 @@ Independent of this expansion, but several get worse once accounts exist.
 
 ---
 
-## 8. Verification, per phase
+## 9. Verification, per change
 
 - `cd backend && uv run pytest && uv run ruff check . && uv run ruff format --check . && uv run mypy app tests`
 - `cd backend && uv run alembic upgrade head` against a scratch database, then
   `alembic downgrade` back, then the Phase 0 drift assertion.
 - `cd frontend && npm run build && npm test && npm run lint && npm run format:check`
   (typecheck is `npm run build`; `npx tsc --noEmit` is a false green here).
-- `./dev.sh`, then exercise the phase's flow by hand at **320px** and at desktop.
+- `./dev.sh`, then exercise the change by hand at **320px** and at desktop.
+- **Sabotage-verify every guard.** Break the implementation deliberately and confirm the
+  right test fails, then confirm the restore is clean. A test that passes against a
+  broken implementation is worse than no test: it certifies the thing it never checked.
+  Two in this repo passed for the wrong reason and were only found this way.
 - Phase 2 specifically: conservation and aggregate-invariance tests pass before any
   transfer UI merges.
 - PR preview check — noting that a Vercel preview points at **production**
