@@ -10,10 +10,12 @@ import { Money } from '../components/Money';
 import { Card, EmptyState } from '../components/ui';
 import { categoryColor } from '../lib/categoryColor';
 import { currentMonth, relativeDay } from '../lib/date';
-import { moneyParts } from '../lib/money';
+import { MINUS_SIGN } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 import { useCountUp } from '../lib/useCountUp';
 
 export function Home() {
+  const money = useMoney();
   const month = currentMonth();
   const insights = useInsights(month);
   const budgets = useBudgets(month);
@@ -26,7 +28,7 @@ export function Home() {
   const safe = insights.data?.safe_to_spend;
   const safeCents = safe?.safe_to_spend_cents ?? 0;
   const animatedCents = useCountUp(safeCents);
-  const parts = safe ? moneyParts(animatedCents) : null;
+  const parts = safe ? money.parts(animatedCents) : null;
 
   const today = new Date();
   const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
@@ -61,24 +63,7 @@ export function Home() {
                 U+202F, a no-break space), so `truncate` is the backstop: past
                 roughly a million the figure clips instead of widening the page,
                 with the full value on the row's title. */}
-            <div
-              title={`${parts.negative ? '−' : ''}${parts.euros},${parts.cents} €`}
-              className="num mt-2 flex min-w-0 items-start gap-0.5 leading-[0.9] text-[clamp(2rem,19.5cqi,3.5rem)] sm:text-[clamp(2.5rem,16cqi,5.25rem)]"
-            >
-              <span
-                className="min-w-0 truncate font-semibold tracking-[-0.03em]"
-                style={{ color: parts.negative ? 'var(--over)' : 'var(--ink)' }}
-              >
-                {parts.negative ? '−' : ''}
-                {parts.euros}
-              </span>
-              <span className="mt-1.5 shrink-0 text-[0.5em] font-semibold text-ink-2 sm:text-[0.4524em]">
-                ,{parts.cents}
-              </span>
-              <span className="mt-[7px] ml-1.5 shrink-0 text-[0.4286em] font-medium text-muted sm:mt-[9px] sm:text-[0.381em]">
-                €
-              </span>
-            </div>
+            <HeroAmount cents={animatedCents} />
             <div className="mt-1.5 text-[14.5px] text-ink-2">
               for the rest of {monthName} · <span className="num">{daysLeft}</span> days to go.{' '}
               {perDay > 0 && (
@@ -207,25 +192,60 @@ export function Home() {
  * number we can stand behind (what they've actually spent) and routes them to the
  * setting that unlocks the rest.
  */
+/**
+ * The one big figure, in the reader's own currency.
+ *
+ * Extracted because it appeared twice with the decimal separator and the euro sign
+ * spelled into the markup — the safe-to-spend hero and the "no income yet" hero were
+ * the same design typed out twice, so a currency fix had to be made twice or be half
+ * made. Both the separator and the mark now come from the convention, and the mark
+ * moves to the front for the currencies that write it there.
+ *
+ * `truncate` on the whole-units span is the backstop the fluid type needs: money can
+ * never wrap (`lib/money.ts` groups with no-break spaces), so past roughly a million the
+ * figure clips rather than widening the page, with the full value on the title.
+ */
+function HeroAmount({ cents }: { cents: number }) {
+  const money = useMoney();
+  const parts = money.parts(cents);
+  const mark = (
+    <span
+      className={
+        money.markLeads
+          ? 'mt-[5px] mr-1 shrink-0 text-[0.5em] font-medium text-muted sm:mt-[7px] sm:text-[0.45em]'
+          : 'mt-[7px] ml-1.5 shrink-0 text-[0.4286em] font-medium text-muted sm:mt-[9px] sm:text-[0.381em]'
+      }
+    >
+      {money.mark}
+    </span>
+  );
+  return (
+    <div
+      title={money.format(cents)}
+      className="num mt-2 flex min-w-0 items-start gap-0.5 leading-[0.9] text-[clamp(2rem,19.5cqi,3.5rem)] sm:text-[clamp(2.5rem,16cqi,5.25rem)]"
+    >
+      {money.markLeads && mark}
+      <span
+        className="min-w-0 truncate font-semibold tracking-[-0.03em]"
+        style={{ color: parts.negative ? 'var(--over)' : 'var(--ink)' }}
+      >
+        {parts.negative ? MINUS_SIGN : ''}
+        {parts.whole}
+      </span>
+      <span className="mt-1.5 shrink-0 text-[0.5em] font-semibold text-ink-2 sm:text-[0.4524em]">
+        {money.convention.decimal}
+        {parts.fraction}
+      </span>
+      {!money.markLeads && mark}
+    </div>
+  );
+}
+
 function NeedsIncome({ spentCents, monthName }: { spentCents: number; monthName: string }) {
-  const parts = moneyParts(useCountUp(spentCents));
   return (
     <>
       {/* Same fluid hero as the safe-to-spend figure above — see the note there. */}
-      <div
-        title={`${parts.euros},${parts.cents} €`}
-        className="num mt-2 flex min-w-0 items-start gap-0.5 leading-[0.9] text-[clamp(2rem,19.5cqi,3.5rem)] sm:text-[clamp(2.5rem,16cqi,5.25rem)]"
-      >
-        <span className="min-w-0 truncate font-semibold tracking-[-0.03em] text-ink">
-          {parts.euros}
-        </span>
-        <span className="mt-1.5 shrink-0 text-[0.5em] font-semibold text-ink-2 sm:text-[0.4524em]">
-          ,{parts.cents}
-        </span>
-        <span className="mt-[7px] ml-1.5 shrink-0 text-[0.4286em] font-medium text-muted sm:mt-[9px] sm:text-[0.381em]">
-          €
-        </span>
-      </div>
+      <HeroAmount cents={useCountUp(spentCents)} />
       <p className="mt-2 max-w-[46ch] text-[14.5px] leading-relaxed text-ink-2">
         That's everything you've logged in {monthName}. Tell Frankly your monthly income and it can
         work out what's actually safe to spend.

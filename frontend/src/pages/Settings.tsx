@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ApiError } from '../api/client';
 import {
   useCategories,
   useFeatures,
@@ -14,7 +15,8 @@ import { CategoryAvatar } from '../components/CategoryAvatar';
 import { ComingSoonBadge } from '../components/bits';
 import { Button, Card, SectionLabel, TextInput } from '../components/ui';
 import { currentMonth, monthLabel } from '../lib/date';
-import { formatMoney, parseAmountToCents } from '../lib/money';
+import { currencyMark, SUPPORTED_CURRENCIES } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 
 export function Settings() {
   const { user, setUser, logout, logoutEverywhere } = useAuth();
@@ -33,11 +35,11 @@ export function Settings() {
 
       <Block label="Money">
         <Card className="flex flex-col gap-5">
-          <Row label="Currency" hint="More currencies are on the way.">
-            <span className="num text-[15px] font-semibold text-ink-2">
-              {user?.currency ?? 'EUR'} · €
-            </span>
-          </Row>
+          <CurrencyRow
+            currency={user?.currency ?? 'EUR'}
+            locked={user?.currency_locked ?? true}
+            onSaved={setUser}
+          />
           <div className="h-px bg-line" />
           <IncomeRow incomeCents={user?.monthly_income_cents ?? null} onSaved={setUser} />
           <div className="h-px bg-line" />
@@ -105,6 +107,118 @@ export function Settings() {
         </Card>
       </Block>
     </section>
+  );
+}
+
+/**
+ * The reporting currency — settable while it still can be, and read-only after.
+ *
+ * This is not a display preference. Every `base_amount_cents` on file is frozen in this
+ * unit at write time, and every report sums that column, so changing it once entries
+ * exist would put euros and pounds in one total with nothing on the rows to tell them
+ * apart. The server refuses that with a 409; this screen says so *before* the attempt
+ * rather than letting someone pick from a list and then be told no.
+ *
+ * The lock is deliberately not a hidden control. A currency that silently cannot be
+ * changed reads as a bug; one that explains why reads as a decision.
+ */
+function CurrencyRow({
+  currency,
+  locked,
+  onSaved,
+}: {
+  currency: string;
+  locked: boolean;
+  onSaved: (user: User) => void;
+}) {
+  const update = useUpdateMe();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(currency);
+
+  // `locked` comes from `/me`, computed by the same helper that raises the 409. An
+  // earlier version worked it out here from the accounts list and this month's
+  // transactions, which was wrong in one direction: a ledger whose entries are all older
+  // than this month read as empty, so the screen offered a change the server was always
+  // going to refuse. One rule, defined once, on the side that enforces it.
+
+  if (!editing) {
+    return (
+      <Row
+        label="Currency"
+        hint={
+          locked
+            ? 'Fixed — everything on file is already recorded in it.'
+            : 'Set this before you start. It cannot change once entries exist.'
+        }
+      >
+        <div className="flex items-center gap-3">
+          <span className="num text-[15px] font-semibold text-ink">
+            {currency} · {currencyMark(currency)}
+          </span>
+          {!locked && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setValue(currency);
+                setEditing(true);
+              }}
+            >
+              Change
+            </Button>
+          )}
+        </div>
+      </Row>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="text-[15px] font-semibold text-ink">Currency</div>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <select
+          autoFocus
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          aria-label="Currency"
+          className="h-11 min-w-0 flex-1 rounded-input border border-line-2 bg-field px-3 text-[16px] text-ink"
+        >
+          {SUPPORTED_CURRENCIES.map((code) => (
+            <option key={code} value={code}>
+              {code} · {currencyMark(code)}
+            </option>
+          ))}
+        </select>
+        <Button
+          type="button"
+          disabled={update.isPending}
+          onClick={() =>
+            update.mutate(
+              { currency: value },
+              {
+                onSuccess: (u) => {
+                  onSaved(u);
+                  setEditing(false);
+                },
+              },
+            )
+          }
+        >
+          {update.isPending ? 'Saving…' : 'Save'}
+        </Button>
+        <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+      </div>
+      <p className="text-[13px] text-muted">
+        Every amount is stored in this currency. Once anything is recorded there is no honest way to
+        restate it, so this is a one-time choice.
+      </p>
+      {update.isError && (
+        <p className="text-[13px] text-over">
+          {update.error instanceof ApiError ? update.error.message : "Couldn't save — try again."}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -283,13 +397,14 @@ function IncomeRow({
   incomeCents: number | null;
   onSaved: (user: User) => void;
 }) {
+  const money = useMoney();
   const update = useUpdateMe();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(incomeCents != null ? String(incomeCents / 100) : '');
 
   function save(e: FormEvent) {
     e.preventDefault();
-    const cents = parseAmountToCents(value);
+    const cents = money.parseAmount(value);
     if (cents == null) return;
     update.mutate(
       { monthly_income_cents: cents },
@@ -307,7 +422,7 @@ function IncomeRow({
       <Row label="Monthly income" hint="Frankly uses this to work out what's safe to spend.">
         <div className="flex items-center gap-3">
           <span className="num text-[15px] font-semibold text-ink">
-            {incomeCents != null ? formatMoney(incomeCents) : 'Not set'}
+            {incomeCents != null ? money.format(incomeCents) : 'Not set'}
           </span>
           <Button
             variant="secondary"
@@ -328,17 +443,19 @@ function IncomeRow({
       <div className="text-[15px] font-semibold text-ink">Monthly income</div>
       <div className="flex items-center gap-2.5">
         <div className="relative flex-1">
-          <span className="absolute top-1/2 left-3 -translate-y-1/2 text-[15px] text-muted">€</span>
+          <span className="absolute top-1/2 left-3 -translate-y-1/2 text-[15px] text-muted">
+            {money.mark}
+          </span>
           <TextInput
             autoFocus
             inputMode="decimal"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder="3200"
-            className="pl-7"
+            className={money.mark.length > 1 ? 'pl-12' : 'pl-7'}
           />
         </div>
-        <Button type="submit" disabled={parseAmountToCents(value) == null || update.isPending}>
+        <Button type="submit" disabled={money.parseAmount(value) == null || update.isPending}>
           {update.isPending ? 'Saving…' : 'Save'}
         </Button>
         <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
@@ -363,6 +480,7 @@ function CategoryRow({ category, last }: { category: Category; last: boolean }) 
 }
 
 function ExportRow() {
+  const money = useMoney();
   const month = currentMonth();
   const transactions = useTransactions({ month });
   const categories = useCategories();
@@ -370,7 +488,7 @@ function ExportRow() {
 
   function exportCsv() {
     const names = new Map((categories.data ?? []).map((c) => [c.id, c.name]));
-    const csv = toCsv(rows, names);
+    const csv = toCsv(rows, names, money.code);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -389,8 +507,10 @@ function ExportRow() {
   );
 }
 
-function toCsv(rows: Transaction[], names: Map<string, string>): string {
-  const head = ['Date', 'Description', 'Merchant', 'Category', 'Kind', 'Amount (€)'];
+/** `currency` is the ISO code, not the symbol: a CSV lands in a spreadsheet, where a
+ *  code is unambiguous and a symbol is a formatting guess someone else's tool will make. */
+function toCsv(rows: Transaction[], names: Map<string, string>, currency: string): string {
+  const head = ['Date', 'Description', 'Merchant', 'Category', 'Kind', `Amount (${currency})`];
   const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
   const lines = rows.map((t) =>
     [

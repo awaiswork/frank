@@ -4,7 +4,7 @@ import type { Goal } from '../api/types';
 import { CategoryAvatar } from '../components/CategoryAvatar';
 import { FranklyCallout } from '../components/bits';
 import { Button, Card, EmptyState, Field, SectionLabel, TextInput } from '../components/ui';
-import { formatMoney, moneyParts, parseAmountToCents } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 
 export function Goals() {
   const goals = useGoals();
@@ -34,15 +34,16 @@ export function Goals() {
 }
 
 function GoalCard({ goal }: { goal: Goal }) {
+  const money = useMoney();
   const contribute = useContribute();
   const update = useUpdateGoal();
   const [amount, setAmount] = useState('');
   const reached = goal.progress_fraction >= 1;
   const pct = Math.min(Math.max(goal.progress_fraction, 0), 1) * 100;
-  const saved = moneyParts(goal.contributed_cents);
+  const saved = money.parts(goal.contributed_cents);
 
   function add() {
-    const cents = parseAmountToCents(amount);
+    const cents = money.parseAmount(amount);
     if (cents === null) return;
     contribute.mutate({ id: goal.id, amountCents: cents }, { onSuccess: () => setAmount('') });
   }
@@ -72,8 +73,8 @@ function GoalCard({ goal }: { goal: Goal }) {
       </div>
 
       <div className="num mt-[18px] flex items-baseline gap-[5px]">
-        <span className="text-[30px] font-semibold tracking-[-0.02em]">{saved.euros}</span>
-        <span className="text-[16px] text-muted">/ {formatMoney(goal.target_cents)}</span>
+        <span className="text-[30px] font-semibold tracking-[-0.02em]">{saved.whole}</span>
+        <span className="text-[16px] text-muted">/ {money.format(goal.target_cents)}</span>
       </div>
 
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-inset">
@@ -116,7 +117,7 @@ function GoalCard({ goal }: { goal: Goal }) {
         <div className="mt-4 flex items-center gap-2">
           <TextInput
             inputMode="decimal"
-            placeholder="Add €"
+            placeholder={`Add ${money.mark}`}
             aria-label={`Contribute to ${goal.name}`}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
@@ -132,6 +133,7 @@ function GoalCard({ goal }: { goal: Goal }) {
 }
 
 function NewGoal() {
+  const money = useMoney();
   const create = useCreateGoal();
   const [name, setName] = useState('');
   const [target, setTarget] = useState('');
@@ -140,7 +142,7 @@ function NewGoal() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const cents = parseAmountToCents(target);
+    const cents = money.parseAmount(target);
     if (!name.trim()) {
       setError('Give your goal a name');
       return;

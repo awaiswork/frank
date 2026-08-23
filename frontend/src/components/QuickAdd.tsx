@@ -13,7 +13,7 @@ import { lastAccount, rememberAccount } from '../lib/lastAccount';
 import { categoryColor, categoryTint } from '../lib/categoryColor';
 import { rankCategories } from '../lib/categories';
 import { currentMonth, shiftDays, todayISO } from '../lib/date';
-import { formatMoney, parseAmountToCents } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 import { useModal } from '../lib/useModal';
 import { Portal } from './ui';
 
@@ -69,6 +69,7 @@ export function QuickAdd({
 }
 
 function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose: () => void }) {
+  const money = useMoney();
   const { user } = useAuth();
   const categories = useCategories();
   const accounts = useAccounts();
@@ -109,8 +110,8 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
     [categories.data, transactions.data, categoryKind],
   );
   const visible = showAllCategories ? ranked : ranked.slice(0, TOP_CATEGORIES);
-  const cents = parseAmountToCents(amount);
-  const chargedCents = foreignCode.trim() ? parseAmountToCents(foreignCharged) : null;
+  const cents = money.parseAmount(amount);
+  const chargedCents = foreignCode.trim() ? money.parseAmount(foreignCharged) : null;
 
   function reset() {
     setAmount('');
@@ -322,7 +323,7 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
                   aria-label="Amount"
                   className="num w-full max-w-[240px] bg-transparent text-center text-[52px] font-semibold tracking-[-0.03em] text-ink placeholder:text-faint focus:outline-none"
                 />
-                <span className="num text-[30px] font-medium text-muted">€</span>
+                <span className="num text-[30px] font-medium text-muted">{money.mark}</span>
               </div>
 
               {/* Where the money moved, read as part of the amount rather than as a
@@ -548,7 +549,7 @@ function QuickAddSheet({ prefill, onClose }: { prefill?: CapturePrefill; onClose
                     ? 'Saving…'
                     : cents === null
                       ? 'Enter an amount'
-                      : `Log ${formatMoney(cents)}`}
+                      : `Log ${money.format(cents)}`}
                 </button>
               </div>
             </form>
@@ -571,6 +572,7 @@ function LoggedFlash({
   onAnother: () => void;
   onDone: () => void;
 }) {
+  const money = useMoney();
   const income = logged.kind === 'income';
   return (
     <div className="flex flex-col items-center gap-1 px-6 py-9 text-center">
@@ -592,7 +594,7 @@ function LoggedFlash({
         </svg>
       </span>
       <p className="num text-[28px] font-semibold tracking-[-0.02em] text-ink">
-        {formatMoney(logged.amountCents, { signed: income })}
+        {money.format(logged.amountCents, { signed: income })}
       </p>
       <p className="text-[14px] text-muted">
         {logged.kind === 'transfer' ? 'Moved' : income ? 'Income logged' : 'Logged'}

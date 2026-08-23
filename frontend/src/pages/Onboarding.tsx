@@ -8,11 +8,13 @@ import { Wordmark } from '../components/Logo';
 import { Button, TextInput } from '../components/ui';
 import { categoryColor } from '../lib/categoryColor';
 import { currentMonth } from '../lib/date';
-import { formatMoney, parseAmountToCents } from '../lib/money';
+import { parseAmountToCents } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 
 const STEPS = 3;
 
 export function Onboarding() {
+  const money = useMoney();
   const { user, setUser } = useAuth();
   const navigate = useNavigate();
   const categories = useCategories();
@@ -163,13 +165,13 @@ export function Onboarding() {
                       {on && (
                         <div className="animate-field-in relative w-[110px]">
                           <span className="absolute top-1/2 left-2.5 -translate-y-1/2 text-[13px] text-muted">
-                            €
+                            {money.mark}
                           </span>
                           <input
                             inputMode="decimal"
                             value={picked[c.id]}
                             onChange={(e) => setPicked((p) => ({ ...p, [c.id]: e.target.value }))}
-                            className="num h-9 w-full rounded-md border border-line-2 bg-field pr-2 pl-6 text-right text-[14px] text-ink"
+                            className={`num h-9 w-full rounded-md border border-line-2 bg-field pr-2 text-right text-[14px] text-ink ${money.mark.length > 1 ? 'pl-10' : 'pl-6'}`}
                           />
                         </div>
                       )}
@@ -181,7 +183,7 @@ export function Onboarding() {
                 <p className="mt-3 text-[13px] text-muted">
                   Budgeted so far:{' '}
                   <span className="num font-semibold text-ink-2">
-                    {formatMoney(pickedTotal(picked))}
+                    {money.format(pickedTotal(picked))}
                   </span>
                 </p>
               )}
@@ -271,16 +273,19 @@ function MoneyInput({
   placeholder?: string;
   autoFocus?: boolean;
 }) {
+  const { mark } = useMoney();
   return (
     <div className="relative flex-1">
-      <span className="absolute top-1/2 left-3.5 -translate-y-1/2 text-[16px] text-muted">€</span>
+      <span className="absolute top-1/2 left-3.5 -translate-y-1/2 text-[16px] text-muted">
+        {mark}
+      </span>
       <TextInput
         autoFocus={autoFocus}
         inputMode="decimal"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="num pl-8"
+        className={mark.length > 1 ? 'num pl-12' : 'num pl-8'}
       />
     </div>
   );

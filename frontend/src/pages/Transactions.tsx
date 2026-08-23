@@ -8,7 +8,7 @@ import { Money } from '../components/Money';
 import { Card } from '../components/ui';
 import { currentMonth, monthLabel, shiftMonth } from '../lib/date';
 import { dayNet } from '../lib/net';
-import { formatForeign, formatMoney } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 
 function dayHeading(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
@@ -24,6 +24,7 @@ function dayHeading(iso: string): string {
 }
 
 export function Transactions() {
+  const money = useMoney();
   const [month, setMonth] = useState(currentMonth());
   const capture = useCapture();
   const [q, setQ] = useState('');
@@ -144,7 +145,7 @@ export function Transactions() {
                     {dayHeading(day)}
                   </span>
                   <span className="num text-[12.5px] font-semibold text-muted">
-                    {formatMoney(net, { signed: true })}
+                    {money.format(net, { signed: true })}
                   </span>
                 </div>
                 <Card className="p-0">
@@ -190,6 +191,7 @@ function Row({
   category: Category | null;
   accountNames: Map<string, string>;
 }) {
+  const money = useMoney();
   const del = useDeleteTransaction();
   const capture = useCapture();
   const income = tx.kind === 'income';
@@ -207,7 +209,7 @@ function Row({
   // what left your account, and the foreign amount is the receipt for it.
   const foreign =
     tx.currency && tx.base_amount_cents !== tx.amount_cents
-      ? formatForeign(tx.amount_cents, tx.currency)
+      ? money.foreign(tx.amount_cents, tx.currency)
       : null;
 
   const subtitle = transfer

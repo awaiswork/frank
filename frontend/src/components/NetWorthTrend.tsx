@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { NetWorth } from '../api/types';
-import { formatMoney } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 
 function monthLabel(iso: string): string {
   const [y, m] = iso.split('-').map(Number);
@@ -23,6 +23,7 @@ const W = 300;
  * into a story about getting richer.
  */
 export function NetWorthTrend({ data }: { data: NetWorth }) {
+  const money = useMoney();
   const { points, complete_from: completeFrom } = data;
 
   const geometry = useMemo(() => {
@@ -68,7 +69,7 @@ export function NetWorthTrend({ data }: { data: NetWorth }) {
         preserveAspectRatio="none"
         className="h-[64px] w-full"
         role="img"
-        aria-label={`Net worth over the last ${points.length} months, now ${formatMoney(last.total_cents)}`}
+        aria-label={`Net worth over the last ${points.length} months, now ${money.format(last.total_cents)}`}
       >
         {geometry.incomplete && (
           <polyline
@@ -98,7 +99,7 @@ export function NetWorthTrend({ data }: { data: NetWorth }) {
             ? 'Not enough history to compare yet'
             : change === 0
               ? `Flat since ${monthLabel(from.on)}`
-              : `${change > 0 ? 'Up' : 'Down'} ${formatMoney(Math.abs(change))} since ${monthLabel(from.on)}`}
+              : `${change > 0 ? 'Up' : 'Down'} ${money.format(Math.abs(change))} since ${monthLabel(from.on)}`}
         </span>
         {/* Says plainly why the dashed part is dashed, rather than leaving a reader to
             infer that they got richer the month they added their car. */}

@@ -34,9 +34,9 @@ describe('NetWorthTrend', () => {
     // Built with formatMoney rather than typed out: it separates thousands with a thin
     // space and precedes € with a non-breaking one, so a hand-written literal looks
     // identical and does not match.
-    expect(document.body.textContent).toContain(`Up ${formatMoney(200_00)}`);
+    expect(document.body.textContent).toContain(`Up ${formatMoney(200_00, { currency: 'EUR' })}`);
     expect(document.body.textContent).toContain('since June 2026');
-    expect(document.body.textContent).not.toContain(formatMoney(8_200_00));
+    expect(document.body.textContent).not.toContain(formatMoney(8_200_00, { currency: 'EUR' }));
   });
 
   it('draws the incomplete stretch separately and says why', () => {

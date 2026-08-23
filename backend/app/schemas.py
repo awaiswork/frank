@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.core.currencies import is_supported
+
 # Categories and parsed drafts are only ever one of these two — a category cannot be
 # a transfer, and its own DB CHECK says so. Kept separate from TransactionKind so
 # widening what a *transaction* can be does not quietly widen those.
@@ -99,12 +101,37 @@ class UserOut(BaseModel):
     timezone: str | None
     monthly_income_cents: int | None
     email_verified: bool
+    # Whether `currency` can still be changed. Derived rather than stored: it is simply
+    # whether anything is yet denominated in it. Sent so the settings screen can say
+    # "fixed, and here's why" instead of offering a picker that will 409 — and so the
+    # rule has one definition, on the side that enforces it, rather than a client-side
+    # approximation built from whatever rows a paginated list happened to return.
+    currency_locked: bool
 
 
 class UserUpdate(BaseModel):
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     timezone: str | None = Field(default=None, max_length=64)
     monthly_income_cents: int | None = Field(default=None, ge=0)
+
+    @field_validator("currency")
+    @classmethod
+    def _supported_currency(cls, v: str | None) -> str | None:
+        """Reject a code we could not price anything against.
+
+        Same reasoning as the timezone validator below, one layer up: the write edge is
+        where a bad value is cheap to refuse, and `min_length=3` alone was letting
+        `"XYZ"` through to become someone's reporting currency. Unlike the timezone,
+        this one is validated on the way in *and* has a change guard in the router —
+        because a reporting currency is not a display preference, it is the unit every
+        stored `base_amount_cents` is denominated in.
+        """
+        if v is None:
+            return None
+        code = v.upper()
+        if not is_supported(code):
+            raise ValueError("Unsupported currency")
+        return code
 
     @field_validator("timezone")
     @classmethod

@@ -29,15 +29,16 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.deps import CurrentUser, DbSession
 from app.email import password_reset_code_email, queue_email, verification_code_email
 from app.limits import AUTH_LIMIT, RESET_LIMIT, limiter
-from app.models import AuthToken, User
+from app.models import Account, AuthToken, Transaction, User
 from app.schemas import (
     ForgotPasswordIn,
     LoginIn,
@@ -397,16 +398,64 @@ def reset_password(body: ResetPasswordIn, db: DbSession, response: Response) -> 
     return MessageOut(detail="Your password is set. Sign in with it.")
 
 
+def _user_out(db: Session, user: User) -> UserOut:
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        currency=user.currency,
+        timezone=user.timezone,
+        monthly_income_cents=user.monthly_income_cents,
+        email_verified=user.email_verified,
+        currency_locked=not _ledger_is_empty(db, user),
+    )
+
+
 @router.get("/me", response_model=UserOut)
-def me(user: CurrentUser) -> User:
-    return user
+def me(user: CurrentUser, db: DbSession) -> UserOut:
+    return _user_out(db, user)
+
+
+def _ledger_is_empty(db: Session, user: User) -> bool:
+    """Whether anything is yet denominated in this user's reporting currency.
+
+    Accounts count as well as transactions: `accounts.currency` is pinned to the user's
+    own at creation (`routers/accounts._require_own_currency`), so an account is already
+    a row committed to the current answer even before any money moves through it.
+    """
+    in_use = db.scalar(
+        select(
+            exists().where(Transaction.user_id == user.id)
+            | exists().where(Account.user_id == user.id)
+        )
+    )
+    return not in_use
 
 
 @router.patch("/me", response_model=UserOut)
-def update_me(body: UserUpdate, user: CurrentUser, db: DbSession) -> User:
+def update_me(body: UserUpdate, user: CurrentUser, db: DbSession) -> UserOut:
     data = body.model_dump(exclude_unset=True)
     if data.get("currency") is not None:
-        user.currency = str(data["currency"]).upper()
+        # The reporting currency is not a display preference. Every `base_amount_cents`
+        # on file is *frozen* in it at write time (`services/money.in_base`) and every
+        # report adds those up, so changing it after entries exist does not restate
+        # history — it mixes two units in one column and every historical total silently
+        # becomes a sum of euros and pounds. Nothing downstream can detect that, because
+        # the rows carry no record of which base they were written under.
+        #
+        # So the currency is settable exactly while nothing depends on it, and fixed
+        # afterwards. This is the same rule as an account's `opened_on`: the app will not
+        # claim a figure it cannot justify, and a restated history is one it cannot.
+        # Moving currency for real is a conversion of every stored row — a migration with
+        # a rate policy, not a PATCH.
+        code = str(data["currency"]).upper()
+        if code != user.currency.upper() and not _ledger_is_empty(db, user):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Your reporting currency is {user.currency.upper()} and there are already "
+                "entries recorded in it. Changing it now would mix two currencies in every "
+                "total. Start a fresh account to report in a different one.",
+            )
+        user.currency = code
     # `in data` rather than a None check: unset leaves the stored value alone, but an
     # explicit null is how the user says "stop assuming a timezone for me".
     if "timezone" in data:
@@ -414,4 +463,4 @@ def update_me(body: UserUpdate, user: CurrentUser, db: DbSession) -> User:
     if "monthly_income_cents" in data:
         user.monthly_income_cents = data["monthly_income_cents"]
     db.commit()
-    return user
+    return _user_out(db, user)

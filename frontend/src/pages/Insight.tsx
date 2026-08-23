@@ -5,12 +5,13 @@ import { MonthSwitcher } from '../components/MonthSwitcher';
 import { Card, EmptyState } from '../components/ui';
 import { categoryColor } from '../lib/categoryColor';
 import { currentMonth } from '../lib/date';
-import { formatMoney } from '../lib/money';
+import { useMoney } from '../lib/useMoney';
 
 const R = 42;
 const CIRC = 2 * Math.PI * R;
 
 export function Insight() {
+  const money = useMoney();
   const [month, setMonth] = useState(currentMonth());
   const insights = useInsights(month);
 
@@ -68,12 +69,12 @@ export function Insight() {
       ) : (
         <>
           <p className="text-[16px] leading-relaxed text-ink-2 text-pretty">
-            You've spent <Num className="text-ink">{formatMoney(thisTotal)}</Num> this month
+            You've spent <Num className="text-ink">{money.format(thisTotal)}</Num> this month
             {prevTotal > 0 && (
               <>
                 {' — '}
                 <Num className={delta <= 0 ? 'text-go' : 'text-over'}>
-                  {formatMoney(Math.abs(delta))}
+                  {money.format(Math.abs(delta))}
                 </Num>{' '}
                 {delta <= 0 ? 'less' : 'more'} than last month
               </>
@@ -82,7 +83,7 @@ export function Insight() {
             {topIncrease && (
               <>
                 The line to watch is {topIncrease.category_name ?? 'uncategorised'}: up{' '}
-                <Num className="text-over">{formatMoney(topIncrease.delta_cents)}</Num>.
+                <Num className="text-over">{money.format(topIncrease.delta_cents)}</Num>.
               </>
             )}
           </p>
@@ -122,7 +123,7 @@ export function Insight() {
                     <span className="num shrink-0 text-[13.5px] text-muted">
                       {Math.round((s.spent_cents / thisTotal) * 100)}%
                     </span>
-                    <Amount value={formatMoney(s.spent_cents)} />
+                    <Amount value={money.format(s.spent_cents)} />
                   </div>
                 ))}
               </div>
@@ -151,7 +152,7 @@ export function Insight() {
                         />
                       </div>
                       <Amount
-                        value={formatMoney(m.delta_cents, { signed: true })}
+                        value={money.format(m.delta_cents, { signed: true })}
                         color={up ? 'var(--over)' : 'var(--go)'}
                       />
                     </div>
