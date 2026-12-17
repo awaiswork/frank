@@ -1,6 +1,6 @@
 # Frankly for iOS: MVP checklist
 
-> **Progress:** Day 1 of 5 · 28 / 70 done · last update: tests pass in Simulator, privacy page pushed
+> **Progress:** Day 1 of 5 · 31 / 72 done · last update: the full loop passes against the local API
 > **Goal:** submit to App Review by Day 5 (live around Day 6–7, after review).
 > **Owner key:** 🧑 = you · 🤖 = Claude · 🤝 = together
 
@@ -15,6 +15,7 @@
 ---
 
 ## Day 0: start the slow steps now
+- [x] 🤖 Dev toolchain: Node 22, `gh`, Docker Desktop, backend and frontend packages; `./dev.sh` runs
 - [ ] 🧑 Enroll in the **Apple Developer Program** as an *Individual* at developer.apple.com/programs ($99, Apple ID needs 2FA). Approval can take up to 48h.
 - [x] 🧑 Install **Xcode** from the Mac App Store (~15 GB)
 - [x] 🧑 After installing, run `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` and `sudo xcodebuild -license accept`
@@ -35,7 +36,7 @@
 - [x] 🤖 Logout (`POST /auth/logout`)
 - [x] 🤖 Xcode project generated at `ios/Frankly.xcodeproj` (bundle `app.askfrankly.ios`, iOS 17, Swift 6). **Builds with 0 errors, 0 warnings.** No "New Project" step needed.
 - [x] 🤖 Build settings: `API_BASE_URL` from `ios/Config/*.xcconfig` (Debug → `http://localhost:8000`, Release → `https://api.askfrankly.app`), `NSAllowsLocalNetworking` (local addresses only)
-- [ ] 🤝 Simulator test against `./dev.sh`: register (OTP is in the API log), verify, kill the app, relaunch, still signed in
+- [x] 🤖 Test against `./dev.sh` through the app's own `Session`/`APIClient` (`LocalAPIIntegrationTests`): sign in, expired token renewed from the cookie, relaunch restores the session, delete account. Sabotage-verified.
 
 ## Day 2: core money screens
 - [x] 🤖 `Money.swift`: port of `formatMoney` (NBSP before the symbol, U+202F grouping, U+2212 minus, currency required)
@@ -46,7 +47,8 @@
 - [x] 🤖 **Transactions**: paged list (`has_more`/`total`), grouped by date, swipe to delete, tap to edit
 - [x] 🤖 **Add/edit sheet**: kind, amount, category, account, date, note
 - [x] 🤖 Loading, empty and error states, plus a "waking up the server…" message for cold starts
-- [ ] 🤝 Simulator test: add, edit and delete transactions; Home numbers match the web app
+- [x] 🤖 API test: add and delete an entry, budget sees the spend, Home shows income known
+- [ ] 🧑 Tap through the screens yourself in Xcode (⌘R) and check they look right
 
 ## Day 3: budgets, settings, Apple requirements
 - [x] 🤖 **Budgets**: list with limit vs. spent, set (`PUT`) and remove (`DELETE`)
