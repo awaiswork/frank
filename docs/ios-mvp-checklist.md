@@ -1,6 +1,6 @@
 # Frankly for iOS: MVP checklist
 
-> **Progress:** Day 1 of 5 · 31 / 73 done · last update: local test account ready for Simulator testing
+> **Progress:** Day 1 of 5 · 32 / 74 done · last update: seeder and dev.sh fixed
 > **Goal:** submit to App Review by Day 5 (live around Day 6–7, after review).
 > **Owner key:** 🧑 = you · 🤖 = Claude · 🤝 = together
 
@@ -72,7 +72,8 @@
 - [ ] 🧑 Age rating questionnaire
 - [ ] 🧑 App Privacy answers: Email + Other financial info, linked to the user, used for app functionality, **no tracking**
 - [ ] 🤝 Screenshots: 6.9" (1320×2868) from the iPhone Pro Max simulator, using the demo account
-- [ ] 🤖 Fix `seed_demo.py`: it predates the currency columns (`currency`, `base_amount_cents`, `fx_rate`) and now fails on insert. Needed for the reviewer account.
+- [x] 🤖 Fix `seed_demo.py` (branch `fix/seed-demo-and-dev-logs`, with a test; PR pending your OK). Locally it seeds `demo@frankly.app` / `frankly-demo-2026`.
+- [ ] 🧑 After that PR merges, run the seeder against production (`DATABASE_URL` → Neon) with a private `DEMO_PASSWORD`, not the default in the repo
 - [ ] 🧑 Reviewer account: a **verified** `demo@frankly.app` on production with data, and a password you can share
 - [ ] 🧑 Put the demo credentials in App Review Information
 
