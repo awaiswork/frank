@@ -75,16 +75,24 @@ fi
 export FRONTEND_ORIGIN="http://localhost:$WEB_PORT"
 export VITE_API_URL="http://localhost:$API_PORT"
 
+# Label each server's lines, passing every line through as soon as it is written.
+# `sed` held them back: piped rather than on a terminal, it buffers its output, so a
+# sign-up code printed by the console email sender could sit unseen until kilobytes
+# more log arrived. `fflush()` per line works the same in BSD awk, gawk and mawk.
+prefix() { awk -v tag="$1" '{ print tag " " $0; fflush() }'; }
+
 log "starting backend  → http://localhost:$API_PORT"
-(cd backend && exec uv run uvicorn app.main:app --reload --port "$API_PORT") \
-  > >(sed $'s/^/\033[36m[api]\033[0m /') 2>&1 &
+# PYTHONUNBUFFERED for the same reason, one step earlier: Python buffers `print` to a
+# pipe, and the console email sender prints.
+(cd backend && export PYTHONUNBUFFERED=1 && exec uv run uvicorn app.main:app --reload --port "$API_PORT") \
+  > >(prefix $'\033[36m[api]\033[0m') 2>&1 &
 api_pid=$!
 
 log "starting frontend → http://localhost:$WEB_PORT"
 # --strictPort so Vite fails loudly instead of silently drifting to another port,
 # which would leave it on an origin the backend's CORS doesn't allow.
 (cd frontend && exec npm run dev -- --port "$WEB_PORT" --strictPort) \
-  > >(sed $'s/^/\033[32m[web]\033[0m /') 2>&1 &
+  > >(prefix $'\033[32m[web]\033[0m') 2>&1 &
 web_pid=$!
 
 printf '\n'
