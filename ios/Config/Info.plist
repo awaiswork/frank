@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Filled from Config/Debug.xcconfig or Config/Release.xcconfig. Never hardcode it in Swift. -->
+	<key>API_BASE_URL</key>
+	<string>$(API_BASE_URL)</string>
+	<!-- HTTPS only, no custom crypto: skips the export-compliance question on every upload. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Lets a Debug build reach http://localhost. Exempts local addresses only; every
+		     internet host still requires HTTPS. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>
