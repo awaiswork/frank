@@ -1,6 +1,6 @@
 # Frankly for iOS: MVP checklist
 
-> **Progress:** Day 1 of 5 · 31 / 72 done · last update: the full loop passes against the local API
+> **Progress:** Day 1 of 5 · 31 / 73 done · last update: local test account ready for Simulator testing
 > **Goal:** submit to App Review by Day 5 (live around Day 6–7, after review).
 > **Owner key:** 🧑 = you · 🤖 = Claude · 🤝 = together
 
@@ -48,7 +48,7 @@
 - [x] 🤖 **Add/edit sheet**: kind, amount, category, account, date, note
 - [x] 🤖 Loading, empty and error states, plus a "waking up the server…" message for cold starts
 - [x] 🤖 API test: add and delete an entry, budget sees the spend, Home shows income known
-- [ ] 🧑 Tap through the screens yourself in Xcode (⌘R) and check they look right
+- [ ] 🧑 Tap through the screens yourself in Xcode (⌘R) and check they look right. Local test account: `test@example.com` / `frankly-test-2026`
 
 ## Day 3: budgets, settings, Apple requirements
 - [x] 🤖 **Budgets**: list with limit vs. spent, set (`PUT`) and remove (`DELETE`)
@@ -72,6 +72,7 @@
 - [ ] 🧑 Age rating questionnaire
 - [ ] 🧑 App Privacy answers: Email + Other financial info, linked to the user, used for app functionality, **no tracking**
 - [ ] 🤝 Screenshots: 6.9" (1320×2868) from the iPhone Pro Max simulator, using the demo account
+- [ ] 🤖 Fix `seed_demo.py`: it predates the currency columns (`currency`, `base_amount_cents`, `fx_rate`) and now fails on insert. Needed for the reviewer account.
 - [ ] 🧑 Reviewer account: a **verified** `demo@frankly.app` on production with data, and a password you can share
 - [ ] 🧑 Put the demo credentials in App Review Information
 
