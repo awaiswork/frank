@@ -1,6 +1,6 @@
 # Frankly for iOS: MVP checklist
 
-> **Progress:** Day 1 of 5 · 26 / 70 done · last update: app builds, privacy page drafted
+> **Progress:** Day 1 of 5 · 28 / 70 done · last update: tests pass in Simulator, privacy page pushed
 > **Goal:** submit to App Review by Day 5 (live around Day 6–7, after review).
 > **Owner key:** 🧑 = you · 🤖 = Claude · 🤝 = together
 
@@ -18,7 +18,7 @@
 - [ ] 🧑 Enroll in the **Apple Developer Program** as an *Individual* at developer.apple.com/programs ($99, Apple ID needs 2FA). Approval can take up to 48h.
 - [x] 🧑 Install **Xcode** from the Mac App Store (~15 GB)
 - [x] 🧑 After installing, run `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` and `sudo xcodebuild -license accept`
-- [ ] 🤖 Download the iOS Simulator runtime *(in progress)*
+- [x] 🤖 Download the iOS Simulator runtime
 - [ ] 🧑 Xcode → Settings → Accounts → sign in with your Apple ID
 - [ ] 🧑 iPhone: Settings → Privacy & Security → **Developer Mode** on
 - [ ] 🧑 Start gathering store material: 1024×1024 app icon, subtitle, short description
@@ -39,7 +39,7 @@
 
 ## Day 2: core money screens
 - [x] 🤖 `Money.swift`: port of `formatMoney` (NBSP before the symbol, U+202F grouping, U+2212 minus, currency required)
-- [x] 🤖 `Money` unit tests, and amount string → cents parsing (never through `Double`)
+- [x] 🤖 `Money` unit tests (11/11 pass in the iOS Simulator), and amount string → cents parsing (never through `Double`)
 - [x] 🤖 Root `TabView`: Home · Transactions · Budgets · Settings
 - [x] 🤖 A single add-transaction sheet, owned at the root
 - [x] 🤖 **Home**: `/advisor/daily` and `/insights/summary`, gated on `income_known`, pull to refresh
@@ -55,8 +55,8 @@
 - [x] 🤖 **Delete account**: confirmation, then `DELETE /me`, then sign out *(Apple 5.1.1(v))*
 - [ ] 🤝 Accessibility check in the Simulator: Dynamic Type, VoiceOver on amounts, dark mode (built with system styles, so it needs a check, not a build)
 - [x] 🤖 Draft `frontend/public/privacy.html`
-- [ ] 🧑 Approve pushing the privacy page to `main`, which deploys it to `askfrankly.app/privacy.html`
-- [ ] 🤝 Check that the privacy URL loads in a browser
+- [x] 🧑 Approve pushing the privacy page to `main`, which deploys it to `askfrankly.app/privacy.html`
+- [ ] 🤝 Check that the privacy URL loads in a browser *(pushed as 115ebb2 and CI is green, but Vercel was still serving the old build after 10 min: check the Vercel dashboard)*
 
 ## Day 4: App Store Connect and TestFlight
 - [ ] 🧑 Confirm the Developer Program enrollment is approved
