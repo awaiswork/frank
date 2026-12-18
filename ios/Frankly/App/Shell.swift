@@ -130,8 +130,11 @@ final class DailyStore {
 final class FeaturesStore {
     private(set) var features = FeaturesOut.allOff
 
+    /// Per caller: Ask Frankly can be on for one account and off for the rest, so the
+    /// answer must come from who is asking (`/me/features`), never the anonymous one.
     func load() async {
-        if let f: FeaturesOut = try? await APIClient.shared.get("features") { features = f }
+        features = .allOff
+        if let f: FeaturesOut = try? await APIClient.shared.get("me/features") { features = f }
     }
 }
 
@@ -177,7 +180,7 @@ struct AppShell: View {
         .environment(featureStore)
         .environment(\.openCapture, OpenCaptureAction { capture = $0 })
         .environment(\.navigate, NavigateAction { select($0) })
-        .task { await featureStore.load() }
+        .task(id: user.id) { await featureStore.load() }
         .task(id: ledger.version) { await daily.load() }
         .sheet(item: $capture) { request in
             CaptureSheet(user: user, request: request)

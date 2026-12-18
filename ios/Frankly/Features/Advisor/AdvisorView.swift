@@ -14,6 +14,8 @@ struct AdvisorView: View {
     @State private var error: String?
     @State private var history: [AdviceHistoryOut]?
     @State private var task: Task<Void, Never>?
+    /// A question held back until the reader agrees to it going to Anthropic.
+    @State private var awaitingConsent: String?
 
     private var suggestions: [(String, String)] {
         let m = Money.convention(for: currency).mark
@@ -49,7 +51,16 @@ struct AdvisorView: View {
             .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.line2))
             .cardShadow()
 
-            if !streaming && verdict == nil {
+            if let held = awaitingConsent {
+                ConsentCard {
+                    AiConsent.give(for: user.id)
+                    ask(held)
+                } decline: {
+                    awaitingConsent = nil
+                }
+            }
+
+            if !streaming && verdict == nil && awaitingConsent == nil {
                 FlowLayout(spacing: 10) {
                     ForEach(suggestions, id: \.0) { label, q in
                         Button { ask(q) } label: {
@@ -82,6 +93,12 @@ struct AdvisorView: View {
         let trimmed = q.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, !streaming else { return }
         question = trimmed
+        // Nothing leaves for Anthropic until this account has agreed on this device.
+        guard AiConsent.given(by: user.id) else {
+            awaitingConsent = trimmed
+            return
+        }
+        awaitingConsent = nil
         task?.cancel()
         error = nil
         verdict = nil
@@ -110,6 +127,53 @@ struct AdvisorView: View {
                 }
             } catch {
                 if !Task.isCancelled { self.error = "Something went wrong reaching Frankly." }
+            }
+        }
+    }
+}
+
+// MARK: - Consent
+
+/// Whether this account has agreed, on this device, to its question and a summary of its
+/// finances going to Anthropic (`lib/aiConsent.ts`). App Store guideline 5.1.2(i) asks
+/// for explicit permission before personal data reaches a third-party AI, and the privacy
+/// policy promises it, so nothing is sent until this is true. Per user, so a second
+/// account on the same phone is asked for itself.
+enum AiConsent {
+    private static func key(_ userId: String) -> String { "frankly-ai-consent:\(userId)" }
+
+    static func given(by userId: String, in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: key(userId))
+    }
+
+    static func give(for userId: String, in defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: key(userId))
+    }
+}
+
+/// Asked before the first question. The wording is the privacy policy's, so what someone
+/// agrees to here is exactly what happens.
+private struct ConsentCard: View {
+    let allow: () -> Void
+    let decline: () -> Void
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Before Frankly answers").font(.display(19)).tracking(-0.19).foregroundStyle(Color.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text("To answer, Frankly sends your question and a summary of your finances to Anthropic, who run the AI model: your income, what's safe to spend, this month's spending, your budgets and goals, and your recent questions. Not your email address, your name or your individual transactions.")
+                    .font(.body(14.5)).lineSpacing(3).foregroundStyle(Color.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 4) {
+                    Text("Nothing is sent unless you ask.").foregroundStyle(Color.muted)
+                    Link("Privacy policy", destination: AppConfig.privacyPolicyURL).underline().foregroundStyle(Color.muted)
+                }
+                .font(.body(13))
+                HStack(spacing: 10) {
+                    Button("Allow and ask", action: allow).buttonStyle(.primary)
+                    Button("Not now", action: decline).buttonStyle(.ghost)
+                }
             }
         }
     }
