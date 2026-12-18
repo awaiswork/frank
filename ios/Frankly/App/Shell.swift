@@ -294,11 +294,13 @@ private struct TabBar: View {
         }
         .padding(.top, 2)
         .background {
+            // The top hairline belongs to the bar's background, so the raised (+) button
+            // sits in front of it rather than being struck through, as on the web.
             Rectangle().fill(.ultraThinMaterial)
                 .overlay(Color.paper.opacity(0.9))
+                .overlay(alignment: .top) { Hairline() }
                 .ignoresSafeArea(edges: .bottom)
         }
-        .overlay(alignment: .top) { Hairline() }
     }
 
     private func tab(_ target: Screen, label: String) -> some View {
