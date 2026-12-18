@@ -192,6 +192,66 @@ actor APIClient {
         }
     }
 
+    /// A server-sent event stream (`/advisor/ask`): yields `(event, data)` per block as it
+    /// arrives, so the reasoning can render progressively. Same auth and single retry as
+    /// every other request.
+    func eventStream<B: Encodable & Sendable>(_ path: String, body: B, isRetry: Bool = false) async throws
+        -> AsyncThrowingStream<(event: String, data: Data), Error> {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
+        request.httpMethod = "POST"
+        request.httpBody = try encoder.encode(body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        if let accessToken { request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
+
+        let (bytes, response): (URLSession.AsyncBytes, URLResponse)
+        do {
+            (bytes, response) = try await session.bytes(for: request)
+        } catch {
+            throw APIError.network
+        }
+        guard let http = response as? HTTPURLResponse else { throw APIError.network }
+        if http.statusCode == 401 {
+            if !isRetry, await refreshSession() { return try await eventStream(path, body: body, isRetry: true) }
+            await signOutLocally()
+            throw APIError.unauthorized
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw APIError.server(status: http.statusCode, message: "Frankly is unavailable right now.", verificationRequired: false)
+        }
+
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                var event = "message"
+                var dataLines: [String] = []
+                do {
+                    for try await line in bytes.lines {
+                        if line.hasPrefix("event:") {
+                            event = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
+                        } else if line.hasPrefix("data:") {
+                            dataLines.append(line.dropFirst(5).trimmingCharacters(in: .whitespaces))
+                            // `lines` drops the blank separator, so a data line ends the block.
+                            continuation.yield((event, Data(dataLines.joined(separator: "\n").utf8)))
+                            event = "message"
+                            dataLines = []
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: APIError.network)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// Decode a payload with the client's own conventions (snake_case keys).
+    nonisolated func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return try d.decode(type, from: data)
+    }
+
     // MARK: Session
 
     /// Exchange the refresh cookie for a new access token. Single-flight: concurrent

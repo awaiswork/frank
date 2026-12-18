@@ -40,7 +40,7 @@ final class LocalAPIIntegrationTests: XCTestCase {
 
         // Log an expense the way the capture sheet does, from a typed amount.
         let categories: [CategoryOut] = try await api.get("categories")
-        let groceries = try XCTUnwrap(categories.first { $0.kind == "expense" })
+        let groceries = try XCTUnwrap(categories.first { $0.kind == .expense })
         let cents = try XCTUnwrap(Money.parseCents("12,50", currency: user.currency))
         let today = CalendarDate.string(from: Date(), timezone: session.user?.timezone)
         let created: TransactionOut = try await api.post(
