@@ -8,6 +8,7 @@ the two fail-fast guards.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.config import DEV_SECRET, Settings, get_settings
 from app.db import get_db
+from app.features import AiFeature
 from app.limits import limiter
 from app.main import create_app
 from tests.conftest import SENT
@@ -212,3 +214,45 @@ def test_a_provider_without_a_key_still_boots_and_sends_nothing() -> None:
     assert settings.email_provider == "resend"
     get_settings.cache_clear()
     assert isinstance(get_sender(), ConsoleSender)
+
+
+# --- render.yaml: the AI switches ------------------------------------------------------
+#
+# Read with a line parser rather than a YAML library: the blueprint's envVars are a flat
+# list of `- key:` entries, and PyYAML is not a dependency of this project.
+
+RENDER_YAML = Path(__file__).resolve().parents[2] / "render.yaml"
+
+
+def _render_env() -> dict[str, dict[str, str]]:
+    env: dict[str, dict[str, str]] = {}
+    current: dict[str, str] | None = None
+    for line in RENDER_YAML.read_text().splitlines():
+        if m := re.match(r"^\s*- key:\s*(\S+)\s*$", line):
+            current = env.setdefault(m.group(1), {})
+        elif current is not None and (m := re.match(r"^\s*(value|sync):\s*(.+?)\s*$", line)):
+            current[m.group(1)] = m.group(2)
+    return env
+
+
+def test_ai_secrets_never_carry_a_value_in_the_blueprint() -> None:
+    """The key, and who gets AI, live in the dashboard. This file is public."""
+    env = _render_env()
+    for key in ("ANTHROPIC_API_KEY", "AI_ALLOWED_USERS"):
+        assert env[key] == {"sync": "false"}, key
+
+
+def test_ai_features_are_real_names_and_only_the_advisor() -> None:
+    """A typo would leave the feature silently off; a wider list is a cost decision.
+
+    Widening this — the AI daily note in particular, which calls the model on every
+    allowed user's home screen — should mean changing this test on purpose.
+    """
+    declared = [f.strip() for f in _render_env()["AI_FEATURES"]["value"].strip('"').split(",")]
+    assert all(f in {x.value for x in AiFeature} for f in declared), declared
+    assert declared == [AiFeature.ADVISOR.value]
+
+
+def test_llm_flag_is_a_quoted_string() -> None:
+    """Unquoted `true` is a YAML boolean; the env var must be the string."""
+    assert _render_env()["LLM_ENABLED"]["value"] in ('"true"', '"false"')

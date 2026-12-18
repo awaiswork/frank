@@ -35,12 +35,34 @@ services:
       # dev default, so this must be a real value.
       - key: SECRET_KEY
         generateValue: true
-      # The billable AI features stay off in production. Both this and a real
-      # ANTHROPIC_API_KEY are required before anything can call a model, and the
-      # key is deliberately absent — see backend/app/features.py.
-      # Quoted: unquoted `false` is a YAML boolean, and env vars are strings.
+      # The billable AI features. A feature is on for a user only when ALL of
+      # these agree, and each fails closed — see backend/app/features.py:
+      #   LLM_ENABLED + ANTHROPIC_API_KEY  the model can be reached at all
+      #   AI_FEATURES                      which features
+      #   AI_ALLOWED_USERS                 which accounts
+      #
+      # The two decisions that cost money (the flag, and which features) are
+      # declared here so a diff shows them; the key and the account ids are the
+      # only parts kept in the dashboard. Declaring them here rather than only in
+      # the dashboard also stops the next blueprint sync from reverting them.
+      #
+      # Safe to declare "true": with no key, or no account listed, nothing can
+      # reach the model. Quoted, because unquoted `true` is a YAML boolean.
       - key: LLM_ENABLED
-        value: "false"
+        value: "true"
+      # Ask Frankly only. Do not add ai_daily_note without a cost decision: it
+      # writes the note on every allowed user's home screen, once a day each.
+      - key: AI_FEATURES
+        value: advisor
+      # Secret, set in the dashboard; `sync: false` leaves it alone. Without it
+      # no client is ever built. Cap spend in the Anthropic console as well.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # Account UUIDs, comma-separated, set in the dashboard. Never emails — this
+      # file is public. Unset or blank means nobody; "*" means every account, so
+      # never that without deciding what it costs.
+      - key: AI_ALLOWED_USERS
+        sync: false
       # askfrankly.app and api.askfrankly.app are the same site, so the refresh
       # cookie no longer crosses a site boundary: Lax is enough, and no browser
       # blocks it as third-party. It was "none" while the API answered on
