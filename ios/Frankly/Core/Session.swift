@@ -40,6 +40,15 @@ final class Session {
     /// On launch: trade the stored refresh cookie for a session, if there is one.
     func restore() async {
         guard await api.refreshSession() else {
+            #if DEBUG
+            // Simulator screenshots only: sign in from launch environment variables
+            // (`SIMCTL_CHILD_FRANKLY_DEBUG_EMAIL` / `_PASSWORD`). Compiled out of Release.
+            let env = ProcessInfo.processInfo.environment
+            if let email = env["FRANKLY_DEBUG_EMAIL"], let password = env["FRANKLY_DEBUG_PASSWORD"],
+               (try? await login(email: email, password: password)) != nil, user != nil {
+                return
+            }
+            #endif
             state = .signedOut
             return
         }
@@ -120,6 +129,19 @@ final class Session {
         let _: MessageOut? = try? await api.post("auth/logout", authed: false)
         await api.clearLocalSession()
         state = .signedOut
+    }
+
+    /// Ends every session on every device, not just this one: the button to reach for
+    /// after "was that me?".
+    func logoutEverywhere() async throws {
+        let _: MessageOut = try await api.post("auth/logout-all")
+        await api.clearLocalSession()
+        state = .signedOut
+    }
+
+    /// Adopt a user the server just returned (after a `PATCH /me` made elsewhere).
+    func adopt(_ user: UserOut) {
+        if case .signedIn = state { state = .signedIn(user) }
     }
 
     /// Permanent. The server asks for the address typed out, as a deliberate act.

@@ -6,7 +6,7 @@
 
 **Scope (in):** register → verify code → login · forgot/reset password · Home (daily note, safe-to-spend, month totals) · transactions (paged list, add/edit/delete) · budgets · settings (currency, income, timezone, log out, delete account, privacy link)
 
-**Scope (out, v1.1+):** Google/Apple sign-in, wealth, lending, recurring, goals, AI advisor, CSV import, transfers, reconcile, widgets, push, offline mode
+**Scope (out of the MVP):** now being built. See [`ios-full-app-checklist.md`](ios-full-app-checklist.md) for full parity with the web app, theme included.
 
 **Backend changes needed:** none. The only web addition is `frontend/public/privacy.html`.
 

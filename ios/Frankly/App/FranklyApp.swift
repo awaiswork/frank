@@ -4,12 +4,17 @@ import SwiftUI
 struct FranklyApp: App {
     @State private var session = Session()
     @State private var ledger = LedgerEvents()
+    @State private var theme = ThemeStore()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(session)
                 .environment(ledger)
+                .environment(theme)
+                .preferredColorScheme(theme.colorScheme)
+                .tint(Color.ink)
+                .font(.body(16))
         }
     }
 }
@@ -25,6 +30,7 @@ final class LedgerEvents {
 
 struct RootView: View {
     @Environment(Session.self) private var session
+    @State private var onboardingDone = false
 
     var body: some View {
         Group {
@@ -35,24 +41,27 @@ struct RootView: View {
             case .signedOut:
                 AuthFlowView()
             case .signedIn(let user):
-                if Onboarding.isNeeded(for: user) {
-                    OnboardingView(user: user)
+                if Onboarding.isNeeded(for: user) && !onboardingDone {
+                    OnboardingView(user: user) { onboardingDone = true }
                 } else {
-                    MainTabView(user: user)
+                    AppShell(user: user)
+                        .environment(\.currency, user.currency)
                 }
             }
         }
-        .animation(.default, value: session.state)
+        .animation(.frankly(0.35), value: session.state)
+        .onChange(of: session.user?.id) { onboardingDone = false }
     }
 }
 
 struct LaunchView: View {
     var body: some View {
-        VStack(spacing: 16) {
-            Text("Frankly")
-                .font(.largeTitle.weight(.semibold))
-            WakingUpProgress()
+        ZStack {
+            Color.paper.ignoresSafeArea()
+            VStack(spacing: 18) {
+                Mark(size: 56)
+                WakingUpProgress()
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

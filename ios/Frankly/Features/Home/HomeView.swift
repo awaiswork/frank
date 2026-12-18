@@ -1,161 +1,412 @@
 import SwiftUI
 
+/// Home (`pages/Home.tsx`): the daily note, the safe-to-spend hero, logging, the last few
+/// entries and a glance at budgets.
 struct HomeView: View {
     let user: UserOut
+
     @Environment(LedgerEvents.self) private var ledger
-    @State private var data: Loadable<(DailyNoteOut, InsightsSummaryOut)> = .loading
+    @Environment(DailyStore.self) private var daily
+    @Environment(FeaturesStore.self) private var features
+    @Environment(\.openCapture) private var openCapture
+
+    @State private var insights: Loadable<InsightsSummaryOut> = .loading
+    @State private var budgets: [BudgetActualOut]?
+    @State private var recent: [TransactionOut]?
+    @State private var categories: [String: CategoryOut] = [:]
+
+    private var month: String { CalendarDate.currentMonth(user.timezone) }
 
     var body: some View {
-        Group {
-            switch data {
-            case .loading:
-                WakingUpProgress().frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .failed(let message):
-                ErrorStateView(message: message) { await load() }
-            case .loaded(let (daily, summary)):
-                content(daily: daily, summary: summary)
+        VStack(spacing: 18) {
+            DailyNoteCard(timezone: user.timezone)
+            HeroCard(state: insights, timezone: user.timezone) { await load() }
+
+            if features.features.nlCapture {
+                SentenceCapture(user: user)
+            } else {
+                Button("Log an expense") { openCapture() }
+                    .buttonStyle(.primary(height: 48, fullWidth: true))
             }
+
+            RecentCard(items: recent, categories: categories, timezone: user.timezone)
+            BudgetsGlance(budgets: budgets)
         }
-        .navigationTitle("Today")
-        .toolbar { ToolbarItem(placement: .primaryAction) { AddEntryButton() } }
+        .pageScroll { await reloadAll() }
         .task(id: ledger.version) { await load() }
     }
 
-    private func content(daily: DailyNoteOut, summary: InsightsSummaryOut) -> some View {
-        List {
-            Section {
-                DailyNoteCard(note: daily)
-            }
-
-            Section {
-                HeroCard(safe: summary.safeToSpend, currency: user.currency, month: summary.month)
-            }
-
-            Section("This month") {
-                amountRow("Money in", summary.totals.incomeCents)
-                amountRow("Money out", summary.totals.spentCents)
-                amountRow("Difference", summary.totals.netCents, signed: true)
-            }
-
-            let top = summary.spendByCategory.filter { $0.spentCents > 0 }.prefix(5)
-            if !top.isEmpty {
-                Section("Where it went") {
-                    ForEach(Array(top.enumerated()), id: \.offset) { _, row in
-                        HStack {
-                            Circle().fill(Color(hex: row.color)).frame(width: 10, height: 10)
-                            Text(row.categoryName ?? "Uncategorised")
-                            Spacer()
-                            Text(Money.format(row.spentCents, currency: user.currency))
-                                .monospacedDigit()
-                        }
-                    }
-                }
-            }
-        }
-        .refreshable { await load() }
-    }
-
-    private func amountRow(_ label: String, _ cents: Int64, signed: Bool = false) -> some View {
-        HStack {
-            Text(label)
-            Spacer()
-            Text(Money.format(cents, currency: user.currency, signed: signed))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-        }
+    private func reloadAll() async {
+        async let note: Void = daily.load()
+        async let rest: Void = load()
+        _ = await (note, rest)
     }
 
     private func load() async {
+        async let s = API.insights(month: month)
+        async let b = API.budgets(month: month)
+        async let t = API.transactions(month: month)
+        async let c = API.categories()
         do {
-            async let daily: DailyNoteOut = APIClient.shared.get("advisor/daily")
-            async let summary: InsightsSummaryOut = APIClient.shared.get("insights/summary")
-            data = .loaded(try await (daily, summary))
-        } catch is CancellationError {
-            return
+            insights = .loaded(try await s)
         } catch {
-            // Deliberately not keeping the previous figures on screen: an old balance
-            // shown as current is the one thing this app must not do.
-            data = .failed(error.displayMessage)
+            insights = .failed("Couldn't reach the server.")
+        }
+        budgets = try? await b
+        recent = (try? await t).map { Array($0.items.prefix(5)) }
+        if let list = try? await c { categories = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) }) }
+    }
+}
+
+// MARK: - Daily note
+
+/// Frankly's daily check-in: one opinionated line grounded in today's numbers, the day's
+/// mood and a quiet streak. The mood is the server's, from `DailyStore`.
+struct DailyNoteCard: View {
+    let timezone: String?
+    @Environment(DailyStore.self) private var daily
+
+    var body: some View {
+        let mood = daily.mood
+        Card(wash: mood.color) {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(CalendarDate.greeting(timezone))
+                            .font(.body(13, .medium))
+                            .foregroundStyle(Color.muted)
+                        Text(CalendarDate.longToday(timezone))
+                            .font(.display(19))
+                            .tracking(-0.19)
+                            .foregroundStyle(Color.ink2)
+                    }
+                    Spacer(minLength: 0)
+                    HStack(spacing: 8) {
+                        if let streak = daily.note?.streak, streak >= 2 {
+                            StreakChip(days: streak, color: mood.color)
+                        }
+                        MoodChip(mood: mood)
+                    }
+                }
+
+                if daily.loading && daily.note == nil {
+                    HStack(spacing: 10) {
+                        RingSpinner()
+                        Text("Reading your numbers…").font(.body(15)).foregroundStyle(Color.muted)
+                    }
+                } else if let note = daily.note {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(note.headline)
+                            .font(.display(23, relativeTo: .title2))
+                            .tracking(-0.46)
+                            .lineSpacing(1)
+                            .foregroundStyle(mood.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(note.note)
+                            .font(.body(15.5))
+                            .lineSpacing(4)
+                            .foregroundStyle(Color.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("— frankly")
+                            .font(.display(12.5, .bold, relativeTo: .footnote))
+                            .foregroundStyle(Color.muted)
+                            .padding(.top, 2)
+                    }
+                } else if daily.failed {
+                    // Say we couldn't read the numbers, never imply there were none.
+                    RetryLine(message: "Couldn't reach the server to read today's numbers.") { await daily.load() }
+                } else {
+                    Text("Today's note is taking a moment — log something and check back.")
+                        .font(.body(15))
+                        .foregroundStyle(Color.muted)
+                }
+            }
         }
     }
 }
 
-/// The server's note for today. The mood is the server's too; nothing here derives one.
-private struct DailyNoteCard: View {
-    let note: DailyNoteOut
+struct MoodChip: View {
+    let mood: Mood
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(note.mood.label)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(note.mood.color.opacity(0.18), in: Capsule())
-                    .foregroundStyle(note.mood.color)
-                Spacer()
-                if note.streak > 1 {
-                    Label("\(note.streak) days", systemImage: "flame")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Text(note.headline).font(.headline)
-            Text(note.note).foregroundStyle(.secondary)
+        HStack(spacing: 7) {
+            BreathingDot(color: mood.color)
+            Text(mood.label.uppercased())
+                .font(.body(11, .bold, relativeTo: .caption2))
+                .tracking(1.1)
         }
+        .foregroundStyle(mood.color)
+        .padding(.horizontal, 10)
         .padding(.vertical, 4)
+        .overlay(Capsule().strokeBorder(Color.line))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Today: \(mood.label)")
     }
 }
 
-/// Safe-to-spend, but only when it means something. With no income on file the figure
-/// is just negative spending, so we show what we know and ask for what we don't.
-private struct HeroCard: View {
-    let safe: SafeToSpendOut
-    let currency: String
-    let month: String
+private struct StreakChip: View {
+    let days: Int
+    let color: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if safe.incomeKnown {
-                Text("SAFE TO SPEND")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                let parts = Money.parts(safe.safeToSpendCents, currency: currency)
-                Text(Money.format(safe.safeToSpendCents, currency: currency))
-                    .font(.system(size: 44, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-                    .foregroundStyle(parts.negative ? .red : .primary)
-                Text("for the rest of \(monthName).")
-                    .foregroundStyle(.secondary)
-                if safe.upcomingCents > 0 {
-                    Text("\(Money.format(safe.upcomingCents, currency: currency)) of repeating bills is already held back.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+        HStack(spacing: 4) {
+            Image(systemName: "flame.fill").font(.system(size: 11)).foregroundStyle(color)
+            Text("\(days)").font(.num(12, .bold)).foregroundStyle(color)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Color.inset, in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(days)-day streak with Frankly")
+    }
+}
+
+// MARK: - Hero
+
+/// Safe to spend. With no income on file the figure is just negative spend, so it shows
+/// what is actually known and asks for the missing number instead of printing a
+/// confident 0,00 € (the `income_known` gate).
+private struct HeroCard: View {
+    let state: Loadable<InsightsSummaryOut>
+    let timezone: String?
+    let retry: () async -> Void
+    @Environment(\.navigate) private var navigate
+
+    var body: some View {
+        let progress = CalendarDate.monthProgress(timezone)
+        let monthName = CalendarDate.monthName(CalendarDate.currentMonth(timezone))
+
+        Card(padding: .hv(24, 28)) {
+            VStack(alignment: .leading, spacing: 0) {
+                let safe = state.value?.safeToSpend
+                Text(safe.map { $0.incomeKnown ? "Safe to spend" : "Spent this month" }?.uppercased() ?? "SAFE TO SPEND")
+                    .font(.body(13, .semibold, relativeTo: .footnote))
+                    .tracking(1.56)
+                    .foregroundStyle(Color.muted)
+
+                switch state {
+                case .loaded(let summary) where !summary.safeToSpend.incomeKnown:
+                    CountingHero(cents: summary.safeToSpend.spentCents).padding(.top, 8)
+                    Text("That's everything you've logged in \(monthName). Tell Frankly your monthly income and it can work out what's actually safe to spend.")
+                        .font(.body(14.5))
+                        .lineSpacing(4)
+                        .foregroundStyle(Color.ink2)
+                        .padding(.top, 8)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Add your income") { navigate(.settings) }
+                        .buttonStyle(.primary)
+                        .padding(.top, 16)
+
+                case .loaded(let summary):
+                    let s = summary.safeToSpend
+                    CountingHero(cents: s.safeToSpendCents).padding(.top, 8)
+                    Subline(safe: s, monthName: monthName, daysLeft: progress.left)
+                        .padding(.top, 6)
+                    MonthPulse(day: progress.day, days: progress.days, monthName: monthName)
+                        .padding(.top, 20)
+
+                case .failed(let message):
+                    RetryLine(message: message, retry: retry).padding(.top, 12)
+
+                case .loading:
+                    Text("Loading…").font(.body(15)).foregroundStyle(Color.muted).padding(.top, 12)
                 }
-            } else {
-                Text("SPENT THIS MONTH")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(Money.format(safe.spentCents, currency: currency))
-                    .font(.system(size: 44, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-                Text("Add your monthly income in Settings and Frankly can tell you what's safe to spend.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
     }
+}
 
-    /// "December", from the server's `YYYY-MM`.
-    private var monthName: String {
-        let parts = month.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 2, (1...12).contains(parts[1]) else { return "the month" }
-        return Calendar(identifier: .gregorian).standaloneMonthSymbols[parts[1] - 1]
+/// "for the rest of June · 12 days to go. That's about 30,00 € a day. 800,00 € of
+/// repeating bills is already held back." The last clause explains a figure that would
+/// otherwise drop by a month's rent with nothing to say why.
+private struct Subline: View {
+    let safe: SafeToSpendOut
+    let monthName: String
+    let daysLeft: Int
+    @Environment(\.currency) private var currency
+
+    var body: some View {
+        let perDay = daysLeft > 0 ? (max(0, safe.safeToSpendCents) + Int64(daysLeft) / 2) / Int64(daysLeft) : 0
+        var text = Text("for the rest of \(monthName) · ").foregroundColor(.ink2)
+            + Text("\(daysLeft)").font(.num(14.5)).foregroundColor(.ink2)
+            + Text(" days to go. ").foregroundColor(.ink2)
+        if perDay > 0 {
+            text = text + Text("That's about ").foregroundColor(.muted)
+                + Text(Money.format(perDay, currency: currency)).font(.num(14.5)).foregroundColor(.muted)
+                + Text(" a day. ").foregroundColor(.muted)
+        }
+        if safe.upcomingCents > 0 {
+            text = text + Text(Money.format(safe.upcomingCents, currency: currency)).font(.num(14.5)).foregroundColor(.muted)
+                + Text(" of repeating bills is already held back.").foregroundColor(.muted)
+        }
+        return text
+            .font(.body(14.5))
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The month as a line: elapsed share filled, a tick at today.
+private struct MonthPulse: View {
+    let day: Int
+    let days: Int
+    let monthName: String
+
+    var body: some View {
+        let fraction = Double(day) / Double(max(days, 1))
+        VStack(spacing: 7) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.inset).frame(height: 6)
+                    Capsule()
+                        .fill(LinearGradient(colors: [.line2, .ink2], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: geo.size.width * fraction, height: 6)
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(Color.ink)
+                        .frame(width: 2, height: 12)
+                        .offset(x: geo.size.width * fraction - 1)
+                }
+                .frame(height: 12)
+            }
+            .frame(height: 12)
+            HStack {
+                Text("\(monthName) 1")
+                Spacer()
+                Text("today")
+                Spacer()
+                Text("\(monthName) \(days)")
+            }
+            .font(.body(11.5))
+            .foregroundStyle(Color.muted)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Day \(day) of \(days)")
+    }
+}
+
+// MARK: - Recent and budgets
+
+private struct RecentCard: View {
+    let items: [TransactionOut]?
+    let categories: [String: CategoryOut]
+    let timezone: String?
+
+    var body: some View {
+        Card(padding: .zero) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Recent").font(.body(15, .semibold)).foregroundStyle(Color.ink)
+                    Spacer()
+                    Text("last few").font(.body(13)).foregroundStyle(Color.muted)
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 20)
+                .padding(.bottom, 4)
+
+                VStack(spacing: 0) {
+                    if let items, !items.isEmpty {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, t in
+                            let category = t.categoryId.flatMap { categories[$0] }
+                            let amount = Ledger.rowAmount(t)
+                            HStack(spacing: 13) {
+                                CategoryAvatar(initial: String(t.label.prefix(1)).uppercased(), category: category?.name, color: category?.color)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    HStack(spacing: 7) {
+                                        Text(t.label).font(.body(14.5, .semibold)).foregroundStyle(Color.ink).lineLimit(1)
+                                        if t.source == "nl_parse" { AiBadge() }
+                                    }
+                                    Text("\(category?.name ?? "Uncategorised") · \(CalendarDate.relativeDay(t.occurredOn, timezone: timezone))")
+                                        .font(.body(12.5))
+                                        .foregroundStyle(Color.muted)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                MoneyText(
+                                    cents: amount.cents,
+                                    signed: amount.signed,
+                                    tone: amount.tone == .go ? .go : amount.tone == .muted ? .muted : .default,
+                                    size: 16
+                                )
+                            }
+                            .padding(.vertical, 12)
+                            if index < items.count - 1 { Hairline() }
+                        }
+                    } else if items != nil {
+                        Text("No transactions yet this month.")
+                            .font(.body(14))
+                            .foregroundStyle(Color.muted)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
+                    } else {
+                        RingSpinner().frame(maxWidth: .infinity).padding(.vertical, 24)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 8)
+            }
+        }
+    }
+}
+
+private struct BudgetsGlance: View {
+    let budgets: [BudgetActualOut]?
+    @Environment(\.currency) private var currency
+
+    var body: some View {
+        Card(padding: .zero) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Budgets").font(.body(15, .semibold)).foregroundStyle(Color.ink)
+                    Spacer()
+                    if budgets?.contains(where: { !$0.onTrack }) == true {
+                        Text("running hot").font(.body(12.5, .semibold)).foregroundStyle(Color.wait)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 20)
+                .padding(.bottom, 14)
+
+                VStack(alignment: .leading, spacing: 16) {
+                    if let budgets, !budgets.isEmpty {
+                        ForEach(budgets.prefix(4)) { b in
+                            VStack(alignment: .leading, spacing: 7) {
+                                HStack {
+                                    HStack(spacing: 8) {
+                                        Circle().fill(categoryColor(b.categoryName, b.color)).frame(width: 9, height: 9)
+                                        Text(b.categoryName).font(.body(14, .semibold)).foregroundStyle(Color.ink).lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text("\(Money.format(b.spentCents, currency: currency)) / \(Money.format(b.limitCents, currency: currency))")
+                                        .font(.num(13))
+                                        .foregroundStyle(Color.muted)
+                                        .lineLimit(1)
+                                }
+                                BudgetBar(spentFraction: b.spentFraction, elapsedFraction: b.elapsedFraction, onTrack: b.onTrack)
+                            }
+                        }
+                    } else if budgets != nil {
+                        EmptyState(title: "No budgets yet", hint: "Set monthly limits on the Budgets tab.")
+                    } else {
+                        RingSpinner().frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 20)
+            }
+        }
+    }
+}
+
+/// "AI" tag on entries parsed by Frankly.
+struct AiBadge: View {
+    var body: some View {
+        Text("AI")
+            .font(.body(9.5, .bold, relativeTo: .caption2))
+            .tracking(0.76)
+            .foregroundStyle(Color.go)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.line2))
+            .accessibilityLabel("Parsed by Frankly")
     }
 }

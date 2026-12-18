@@ -103,9 +103,9 @@ actor APIClient {
     }
 
     func post<T: Decodable & Sendable, B: Encodable & Sendable>(
-        _ path: String, body: B, authed: Bool = true
+        _ path: String, query: [String: String] = [:], body: B, authed: Bool = true
     ) async throws -> T {
-        try await send("POST", path, body: body, authed: authed)
+        try await send("POST", path, query: query, body: body, authed: authed)
     }
 
     func post<T: Decodable & Sendable>(_ path: String, authed: Bool = true) async throws -> T {
@@ -116,16 +116,24 @@ actor APIClient {
         try await send("PATCH", path, body: body)
     }
 
-    func put<T: Decodable & Sendable, B: Encodable & Sendable>(_ path: String, body: B) async throws -> T {
-        try await send("PUT", path, body: body)
+    func put<T: Decodable & Sendable, B: Encodable & Sendable>(
+        _ path: String, query: [String: String] = [:], body: B
+    ) async throws -> T {
+        try await send("PUT", path, query: query, body: body)
     }
 
-    func delete(_ path: String) async throws {
-        let _: Empty = try await send("DELETE", path, body: Optional<Empty>.none)
+    func delete(_ path: String, query: [String: String] = [:]) async throws {
+        let _: Empty = try await send("DELETE", path, query: query, body: Optional<Empty>.none)
     }
 
     func delete<B: Encodable & Sendable>(_ path: String, body: B) async throws {
         let _: Empty = try await send("DELETE", path, body: body)
+    }
+
+    /// The response body as bytes, for a file the user keeps (`/export`).
+    func raw(_ path: String) async throws -> Data {
+        let wrapped: RawBody = try await send("GET", path, body: Optional<Empty>.none)
+        return wrapped.data
     }
 
     private func send<T: Decodable & Sendable, B: Encodable & Sendable>(
@@ -176,6 +184,7 @@ actor APIClient {
         }
 
         if T.self == Empty.self { return Empty() as! T }
+        if T.self == RawBody.self { return RawBody(data: data) as! T }
         do {
             return try decoder.decode(T.self, from: data)
         } catch {
@@ -240,3 +249,7 @@ actor APIClient {
     }
 }
 
+/// Marks a request whose body is returned as-is rather than decoded.
+struct RawBody: Decodable, Sendable {
+    let data: Data
+}
