@@ -147,7 +147,7 @@ private struct DraftCard: View {
                          + Text(draft.merchant.map { " · \($0)" } ?? ""))
                             .font(.body(12)).foregroundStyle(Color.muted)
                         Spacer()
-                        Button("Discard", action: done).font(.body(13)).foregroundStyle(Color.faint).buttonStyle(.plain)
+                        Button("Discard", action: done).font(.body(13)).foregroundStyle(Color.faint).buttonStyle(.tap)
                     }
                     .padding(.horizontal, 18).padding(.vertical, 12)
                     Hairline()

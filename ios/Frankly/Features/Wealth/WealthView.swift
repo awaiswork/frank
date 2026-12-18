@@ -203,7 +203,7 @@ struct NetWorthTrend: View {
             }
             .frame(height: 64)
             .accessibilityElement()
-            .accessibilityLabel("Net worth over the last \(points.count) months, now \(Money.format(last.totalCents, currency: currency))")
+            .accessibilityLabel("Net worth over the last \(points.count) months, now \(Money.spoken(last.totalCents, currency: currency))")
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(comparable < 2 ? "Not enough history to compare yet"
@@ -334,7 +334,7 @@ private struct AccountRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
 
             if open {
                 VStack(alignment: .leading, spacing: 6) {
@@ -466,7 +466,7 @@ private struct Choice: View {
             .background(active ? Color.surface : Color.surface.opacity(0.5), in: RoundedRectangle(cornerRadius: Radius.input, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.input, style: .continuous).strokeBorder(active ? Color.ink : Color.line2))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
@@ -488,7 +488,7 @@ private struct PillChoices<Value: Hashable>: View {
                         .background(on ? Color.ink : Color.surface, in: Capsule())
                         .overlay(Capsule().strokeBorder(on ? Color.clear : Color.line2))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tap)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

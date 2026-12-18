@@ -131,6 +131,22 @@ enum Money {
     }
 
     /// An amount in a currency that is not yours: `45,00 USD`, digits in the reader's style.
+    /// What VoiceOver should say for an amount. The on-screen string is built by hand
+    /// (U+202F grouping, U+2212 minus) so it matches the web exactly, but those characters
+    /// read badly aloud. This hands the system the exact decimal — `Decimal`, never a
+    /// float — and lets it phrase the currency in the listener's own language.
+    static func spoken(_ cents: Int64, currency: String, signed: Bool = false, locale: Locale = .current) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .currency
+        f.currencyCode = currency
+        f.locale = locale
+        f.minimumFractionDigits = cents % 100 == 0 ? 0 : 2
+        f.maximumFractionDigits = 2
+        let value = Decimal(cents) / 100
+        let text = f.string(from: value as NSDecimalNumber) ?? "\(cents) \(currency)"
+        return signed && cents > 0 ? "plus \(text)" : text
+    }
+
     static func formatForeign(_ cents: Int64, currency: String, base: String) -> String {
         "\(format(cents, currency: base, symbol: false))\(nbsp)\(currency.uppercased())"
     }

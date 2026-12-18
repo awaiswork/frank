@@ -21,6 +21,7 @@ struct OnboardingView: View {
     let onDone: () -> Void
 
     @Environment(Session.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var step = 0
     @State private var income = ""
     @State private var categories: [CategoryOut] = []
@@ -139,7 +140,7 @@ struct OnboardingView: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .accessibilityAddTraits(on ? .isSelected : [])
 
                         if on {
@@ -149,7 +150,7 @@ struct OnboardingView: View {
                                 keyboard: .decimalPad, numeric: true, height: 36, fontSize: 14, prefix: mark
                             )
                             .frame(width: 110)
-                            .transition(.opacity.combined(with: .move(edge: .trailing)))
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .trailing)))
                             .accessibilityLabel("\(c.name) budget")
                         }
                     }

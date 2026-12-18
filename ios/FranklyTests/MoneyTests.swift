@@ -96,3 +96,29 @@ final class MoneyTests: XCTestCase {
         }
     }
 }
+
+/// What VoiceOver hears. Exact (no float on the way) and free of the display-only
+/// characters a screen reader stumbles over.
+final class SpokenMoneyTests: XCTestCase {
+    private let en = Locale(identifier: "en_US")
+
+    func testSpokenIsExactAndPlain() {
+        XCTAssertEqual(Money.spoken(1_250, currency: "EUR", locale: en), "€12.50")
+        XCTAssertEqual(Money.spoken(-1_250, currency: "EUR", locale: en), "-€12.50")
+        XCTAssertEqual(Money.spoken(120_000, currency: "GBP", locale: en), "£1,200")
+        // Past 2^53 a Double would already have lost the last cent.
+        XCTAssertEqual(Money.spoken(900_719_925_474_099_3, currency: "USD", locale: en), "$90,071,992,547,409.93")
+    }
+
+    func testSignedIncomeSaysPlus() {
+        XCTAssertEqual(Money.spoken(500, currency: "EUR", signed: true, locale: en), "plus €5")
+        XCTAssertEqual(Money.spoken(-500, currency: "EUR", signed: true, locale: en), "-€5")
+    }
+
+    func testNoDisplayOnlyCharacters() {
+        for locale in [en, Locale(identifier: "de_DE"), Locale(identifier: "fr_FR")] {
+            let text = Money.spoken(-123_456_789, currency: "EUR", locale: locale)
+            XCTAssertFalse(text.contains("\u{2212}"), text)
+        }
+    }
+}

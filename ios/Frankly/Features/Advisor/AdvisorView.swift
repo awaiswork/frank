@@ -58,7 +58,7 @@ struct AdvisorView: View {
                                 .background(Color.surface, in: Capsule())
                                 .overlay(Capsule().strokeBorder(Color.line2))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                     }
                 }
             }
@@ -192,7 +192,10 @@ struct VerdictStamp: View {
             ctx.stroke(g, with: .color(verdict.color), style: style)
         }
         .frame(width: size, height: size)
-        .scaleEffect(animate && !stamped && !reduceMotion ? 1.6 : 1)
+        // `animate-stamp`: lands from −26° and 1.7× and rests at −8°, like a rubber stamp.
+        // Under Reduce Motion it is simply there, upright, as the web's media query leaves it.
+        .scaleEffect(animate && !stamped && !reduceMotion ? 1.7 : 1)
+        .rotationEffect(.degrees(animate && !reduceMotion ? (stamped ? -8 : -26) : 0))
         .opacity(animate && !stamped && !reduceMotion ? 0 : 1)
         .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { stamped = true } }
         .accessibilityElement()
@@ -344,6 +347,6 @@ private struct HistoryRow: View {
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .overlay(Capsule().strokeBorder(Color.line2))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
     }
 }

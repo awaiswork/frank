@@ -68,7 +68,7 @@ struct ActivityView: View {
                     Button { query = "" } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(Color.faint)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     .accessibilityLabel("Clear search")
                 }
             }
@@ -185,7 +185,7 @@ struct ActivityView: View {
             .padding(.vertical, 13)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .contextMenu {
             if editable {
                 Button { openCapture(.edit(tx)) } label: { Label("Edit", systemImage: "pencil") }

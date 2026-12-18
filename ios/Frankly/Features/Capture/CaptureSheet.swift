@@ -157,7 +157,7 @@ private struct QuickAdd: View {
                     .foregroundStyle(Color.muted)
                     .frame(width: 36, height: 36)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .accessibilityLabel("Close")
         }
         .padding(.horizontal, 16)
@@ -187,7 +187,7 @@ private struct QuickAdd: View {
         }
         .padding(.horizontal, 16)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(cents.map { "Amount \(Money.format($0, currency: currency))" } ?? "Amount, empty")
+        .accessibilityLabel(cents.map { "Amount \(Money.spoken($0, currency: currency))" } ?? "Amount, empty")
     }
 
     /// "23,50 € from Everyday": the account reads as part of the amount, and the
@@ -233,7 +233,7 @@ private struct QuickAdd: View {
             } label: {
                 Text("Paid in another currency?").font(.body(13)).underline().foregroundStyle(Color.muted)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
         } else {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
@@ -256,7 +256,7 @@ private struct QuickAdd: View {
                     } label: {
                         Text("cancel").font(.body(13)).underline().foregroundStyle(Color.muted)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                 }
                 Text(chargedCents != nil ? "Frankly will use what you were charged." : "Leave blank and Frankly uses the day's published rate.")
                     .font(.body(12.5))
@@ -289,7 +289,7 @@ private struct QuickAdd: View {
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .overlay(Capsule().strokeBorder(Color.line2, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                 }
             }
         }
@@ -311,7 +311,7 @@ private struct QuickAdd: View {
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .overlay(Capsule().strokeBorder(occurredOn == iso ? Color.ink2 : Color.line2))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                 }
                 Spacer()
                 DateField(iso: $occurredOn, timezone: user.timezone, height: 36).fixedSize()
@@ -453,6 +453,7 @@ private struct LoggedFlash: View {
     let done: () -> Void
     @Environment(\.currency) private var currency
     @State private var ticked = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 4) {
@@ -461,8 +462,8 @@ private struct LoggedFlash: View {
                 .foregroundStyle(Color.go)
                 .frame(width: 56, height: 56)
                 .background(Color.goSoft, in: Circle())
-                .scaleEffect(ticked ? 1 : 0.5)
-                .opacity(ticked ? 1 : 0)
+                .scaleEffect(ticked || reduceMotion ? 1 : 0.5)
+                .opacity(ticked || reduceMotion ? 1 : 0)
                 .padding(.bottom, 8)
             Text(Money.format(logged.amountCents, currency: currency, signed: logged.kind == .income))
                 .font(.num(28, .semibold))
@@ -480,7 +481,7 @@ private struct LoggedFlash: View {
             Button(action: done) {
                 Text("Done").font(.body(13, .medium)).foregroundStyle(Color.faint)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .padding(.top, 12)
             Spacer()
         }
@@ -522,7 +523,7 @@ private struct TransactionEditView: View {
                         Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.muted)
                             .frame(width: 36, height: 36)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     .accessibilityLabel("Close")
                 }
                 VStack(alignment: .leading, spacing: 4) {

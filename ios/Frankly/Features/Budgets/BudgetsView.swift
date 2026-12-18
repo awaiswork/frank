@@ -116,7 +116,7 @@ private struct BudgetRow: View {
                                     Line().stroke(Color.line2, style: StrokeStyle(lineWidth: 1, dash: [3, 2])).frame(height: 1)
                                 }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .accessibilityHint("Edit the limit")
                     }
                 }
@@ -132,7 +132,7 @@ private struct BudgetRow: View {
                                 Button("Nudge the limit?") { start() }
                                     .font(.body(13, .semibold))
                                     .underline()
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.tap)
                             }
                         }
                         .padding(.top, 10)

@@ -99,7 +99,7 @@ private struct FooterLink: View {
             Button(action: action) {
                 Text(link).font(.body(13, .semibold)).foregroundStyle(Color.ink)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
         }
     }
 }
@@ -150,7 +150,7 @@ struct LoginView: View {
             } label: {
                 Text("Forgotten your password?").font(.body(13, .semibold)).foregroundStyle(Color.ink2)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             FooterLink(prefix: "New here?", link: "Create an account") { path.append(.register) }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -280,7 +280,7 @@ struct VerifyCodeView: View {
                     .foregroundStyle(Color.ink2)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .disabled(cooldown > 0)
             .opacity(cooldown > 0 ? 0.55 : 1)
         } footer: {

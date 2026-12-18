@@ -160,7 +160,7 @@ private struct NoticedRow: View {
             HStack(spacing: 8) {
                 Button("Add it") { Task { await add() } }.buttonStyle(.secondary).disabled(busy)
                 Button("Not this", action: dismiss)
-                    .font(.body(13, .semibold)).foregroundStyle(Color.muted).buttonStyle(.plain)
+                    .font(.body(13, .semibold)).foregroundStyle(Color.muted).buttonStyle(.tap)
                     .accessibilityLabel("Ignore \(item.label)")
             }
             ErrorText(message: error)
@@ -205,7 +205,7 @@ private struct TemplateRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .accessibilityHint(open ? "Hide options" : "Show options")
 
             if open {

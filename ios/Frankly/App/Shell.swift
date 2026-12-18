@@ -248,7 +248,7 @@ private struct TopBar: View {
                     .background(Color.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.line))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .accessibilityLabel(theme.mode == .dark ? "Switch to light" : "Switch to dark")
         }
         .padding(.horizontal, 16)
@@ -281,7 +281,7 @@ private struct TabBar: View {
                     .background(Color.ink, in: Circle())
                     .shadow(color: .black.opacity(0.35), radius: 12, y: 8)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .offset(y: -18)
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Log an expense")
@@ -289,7 +289,7 @@ private struct TabBar: View {
             Button(action: more) {
                 item(icon: "ellipsis", label: "More", active: !([.home, .activity, .budgets] as [Screen]).contains(screen))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .frame(maxWidth: .infinity)
         }
         .padding(.top, 2)
@@ -305,7 +305,7 @@ private struct TabBar: View {
         Button { select(target) } label: {
             item(icon: target.icon, label: label, active: screen == target)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .frame(maxWidth: .infinity)
         .accessibilityAddTraits(screen == target ? .isSelected : [])
     }
@@ -359,7 +359,7 @@ private struct MoreSheet: View {
                         .padding(.vertical, 14)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     if index < items.count - 1 { Hairline() }
                 }
 

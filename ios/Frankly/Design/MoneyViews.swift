@@ -30,6 +30,7 @@ struct MoneyText: View {
             .font(.num(size, weight))
             .foregroundStyle(color)
             .lineLimit(1)
+            .accessibilityLabel(Money.spoken(cents, currency: currency, signed: signed))
     }
 
     private var color: Color {
@@ -72,7 +73,7 @@ struct HeroAmount: View {
             if !convention.lead { mark.padding(.top, size * 0.125).padding(.leading, 4) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Money.format(cents, currency: currency))
+        .accessibilityLabel(Money.spoken(cents, currency: currency))
     }
 }
 

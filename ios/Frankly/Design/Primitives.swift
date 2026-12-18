@@ -138,7 +138,10 @@ struct LabeledRow<Trailing: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // The value or control on the right never wraps: at large text sizes the
+            // explanation on the left gives way instead, so an amount is never split.
             trailing
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 }
@@ -147,6 +150,45 @@ struct LabeledRow<Trailing: View>: View {
 
 /// Primary = solid ink on paper. Secondary = surface with a `line-2` border. Ghost = text.
 /// There is no brand-coloured button, on purpose (design system §colour).
+// MARK: - Tap targets
+
+/// Grows what a finger can hit to at least 44×44pt (Apple's minimum) without moving a
+/// pixel of what is drawn: the web's compact controls keep their size and spacing, and
+/// the touch area quietly extends past them.
+struct MinimumTapTarget: ViewModifier {
+    static let side: CGFloat = 44
+    @State private var size: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
+            .contentShape(Rectangle().inset(by: -inset))
+    }
+
+    private var inset: CGFloat {
+        let short = min(size.width, size.height)
+        return short > 0 && short < Self.side ? (Self.side - short) / 2 : 0
+    }
+}
+
+extension View {
+    func minimumTapTarget() -> some View { modifier(MinimumTapTarget()) }
+}
+
+/// What `.plain` was used for — a control drawn entirely by its label — with the
+/// minimum tap target applied, so a small "Skip" or "Yes" is still easy to hit.
+struct TapButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .minimumTapTarget()
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension ButtonStyle where Self == TapButtonStyle {
+    static var tap: TapButtonStyle { TapButtonStyle() }
+}
+
 struct FranklyButtonStyle: ButtonStyle {
     enum Variant { case primary, secondary, ghost }
     var variant: Variant = .primary
@@ -180,7 +222,7 @@ struct FranklyButtonStyle: ButtonStyle {
                             .strokeBorder(Color.line2, lineWidth: 1)
                     }
                 }
-                .contentShape(Rectangle())
+                .minimumTapTarget()
                 .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
                 .animation(.frankly(0.15), value: configuration.isPressed)
         }
@@ -224,7 +266,7 @@ struct InlineLink: View {
         Button(action: action) {
             Text(title).font(.body(13.5, .semibold)).underline().foregroundStyle(color)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
     }
 }
 
@@ -360,7 +402,7 @@ struct DateField: View {
                 Button("Pick a date") { iso = CalendarDate.today(timezone) }
                     .font(.body(15))
                     .foregroundStyle(Color.faint)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                 Spacer()
             } else {
                 DatePicker(
@@ -381,7 +423,7 @@ struct DateField: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(Color.faint)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     .accessibilityLabel("Clear date")
                 }
             }
@@ -423,7 +465,7 @@ struct Chip: View {
             .overlay(Capsule().strokeBorder(border, lineWidth: 1))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
@@ -469,7 +511,7 @@ struct PillSwitch<Value: Hashable>: View {
                         }
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tap)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -534,7 +576,7 @@ struct RetryLine: View {
             } label: {
                 Text("Try again").font(.body(14, .semibold)).underline().foregroundStyle(Color.ink2)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -697,7 +739,7 @@ struct MonthSwitcher: View {
                 .background(Color.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.line2))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .accessibilityLabel(label)
     }
 }

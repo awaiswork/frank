@@ -61,7 +61,7 @@ private struct GoalCard: View {
                     Button("Archive") { Task { await archive() } }
                         .font(.body(12))
                         .foregroundStyle(Color.faint)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .disabled(busy)
                         .accessibilityLabel("Archive \(goal.name)")
                 }

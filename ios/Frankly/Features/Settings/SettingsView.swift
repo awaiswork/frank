@@ -225,6 +225,7 @@ private struct IncomeRow: View {
                 HStack(spacing: 12) {
                     Text(user.monthlyIncomeCents.map { Money.format($0, currency: user.currency) } ?? "Not set")
                         .font(.num(15, .semibold)).foregroundStyle(Color.ink)
+                        .accessibilityLabel(user.monthlyIncomeCents.map { Money.spoken($0, currency: user.currency) } ?? "Not set")
                     Button("Edit") {
                         value = user.monthlyIncomeCents.map { Ledger.inputString($0, currency: user.currency) } ?? ""
                         editing = true
@@ -296,7 +297,7 @@ private struct TimezoneRow: View {
                     Button { value = detected } label: {
                         Text("Use \(detected), detected from this device").font(.body(13)).underline().foregroundStyle(Color.muted)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                 }
                 EditActions(busy: busy, save: { Task { await save() } }, cancel: { editing = false })
                 ErrorText(message: error)
@@ -473,7 +474,7 @@ private struct ColorPicker: View {
                         .frame(width: 28, height: 28)
                         .overlay(Circle().strokeBorder(on ? Color.ink : .clear, lineWidth: 2))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tap)
                 .accessibilityLabel("Colour \(hex)")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -506,7 +507,7 @@ private struct NewCategory: View {
                                 .background(kind == k ? Color.ink : Color.surface, in: Capsule())
                                 .overlay(Capsule().strokeBorder(kind == k ? Color.ink : Color.line2))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .accessibilityAddTraits(kind == k ? .isSelected : [])
                     }
                 }
