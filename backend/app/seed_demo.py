@@ -27,6 +27,7 @@ from app.core.security import hash_password
 from app.db import SessionLocal
 from app.models import Budget, Category, GoalContribution, SavingsGoal, Transaction, User
 from app.seed import seed_default_categories
+from app.services.money import in_base
 
 DEMO_EMAIL = os.getenv("DEMO_EMAIL", "demo@frankly.app")
 DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "frankly-demo-2026")
@@ -110,7 +111,7 @@ def _days_in_month(month: dt.date) -> int:
 
 def _build_month(
     rng: random.Random,
-    user_id: object,
+    user: User,
     categories: dict[str, Category],
     month: dt.date,
     last_day: int,
@@ -118,34 +119,34 @@ def _build_month(
     """One month of activity, truncated at `last_day` for the in-progress month."""
     rows: list[Transaction] = []
 
+    def row(
+        kind: str, category: str, day: int, cents: int, description: str, merchant: str | None
+    ) -> Transaction:
+        # Through `in_base`, like every other write path: `currency`, `base_amount_cents`
+        # and `fx_rate` are NOT NULL with no model defaults, so a row that skips them
+        # fails on insert. This script wrote its rows by hand and broke when they landed.
+        currency, base_cents, rate = in_base(user, cents)
+        return Transaction(
+            user_id=user.id,
+            category_id=categories[category].id,
+            kind=kind,
+            amount_cents=cents,
+            currency=currency,
+            base_amount_cents=base_cents,
+            fx_rate=rate,
+            description=description,
+            merchant=merchant,
+            occurred_on=month.replace(day=day),
+        )
+
     def add(category: str, day: int, cents: int, description: str, merchant: str | None) -> None:
         if day > last_day:
             return
-        rows.append(
-            Transaction(
-                user_id=user_id,
-                category_id=categories[category].id,
-                kind="expense",
-                amount_cents=cents,
-                description=description,
-                merchant=merchant,
-                occurred_on=month.replace(day=day),
-            )
-        )
+        rows.append(row("expense", category, day, cents, description, merchant))
 
     # Salary lands on the 1st.
     if last_day >= 1:
-        rows.append(
-            Transaction(
-                user_id=user_id,
-                category_id=categories["Income"].id,
-                kind="income",
-                amount_cents=MONTHLY_INCOME_CENTS,
-                description="Salary",
-                merchant=None,
-                occurred_on=month.replace(day=1),
-            )
-        )
+        rows.append(row("income", "Income", 1, MONTHLY_INCOME_CENTS, "Salary", None))
 
     for day, cents, description, merchant in BILLS:
         add("Bills", day, cents, description, merchant)
@@ -188,8 +189,8 @@ def seed_demo(db: Session) -> bool:
     last_month = _previous_month_start(today)
 
     rng = random.Random(RNG_SEED)
-    db.add_all(_build_month(rng, user.id, categories, last_month, _days_in_month(last_month)))
-    db.add_all(_build_month(rng, user.id, categories, this_month, today.day))
+    db.add_all(_build_month(rng, user, categories, last_month, _days_in_month(last_month)))
+    db.add_all(_build_month(rng, user, categories, this_month, today.day))
 
     for month in (last_month, this_month):
         for name, euros in BUDGETS_EUR.items():
