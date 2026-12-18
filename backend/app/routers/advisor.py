@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from app.deps import CurrentUser, DbSession, Today
-from app.features import AdvisorGate, ai_enabled
+from app.features import AdvisorGate, AiFeature, feature_on
 from app.models import AdviceRequest, DailyNote
 from app.schemas import AdviceHistoryOut, AdvisorAskIn, AdvisorFollowedIn, DailyNoteOut
 from app.services import advisor, daily
@@ -97,7 +97,9 @@ async def get_daily(user: CurrentUser, db: DbSession, today: Today) -> DailyNote
     if row is None or row.mood != mood:
         usage: dict[str, Any] = {}
         model: str | None = None
-        if ai_enabled():
+        # Per user, not "is the model on": switching the advisor on for one account
+        # must not start a model call on every other user's home screen.
+        if feature_on(AiFeature.DAILY_NOTE, user):
             try:
                 headline, note, usage = await daily.generate(context, mood)
                 model = daily.DAILY_MODEL

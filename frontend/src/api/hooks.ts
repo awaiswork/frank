@@ -160,7 +160,10 @@ const ALL_OFF: Features = {
 export function useFeatures(): { features: Features; ready: boolean } {
   const query = useQuery({
     queryKey: ['features'],
-    queryFn: () => apiFetch<Features>('/features'),
+    // Per account: Ask Frankly can be on for one user and off for the rest, so the
+    // answer has to come from who is asking. Every caller sits inside the signed-in
+    // app, and sign-out clears the query cache, so it can't leak between accounts.
+    queryFn: () => apiFetch<Features>('/me/features'),
     staleTime: Infinity,
     retry: 1,
   });
