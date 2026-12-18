@@ -24,6 +24,13 @@ class Settings(BaseSettings):
     # ones that cost API usage, so they are off unless explicitly switched on
     # *and* a key is present. See app/features.py.
     llm_enabled: bool = False
+    # Which of them are switched on, and for whom. Both are comma-separated, both accept
+    # `*`, and both default to nothing: turning the model on (above) for one feature or
+    # one account must never quietly turn on the rest. Feature keys are the ones
+    # `GET /features` reports (`advisor`, `nl_capture`, `ai_daily_note`); users are
+    # account UUIDs, never email addresses, so the setting holds nothing personal.
+    ai_features: str = ""
+    ai_allowed_users: str = ""
 
     # Per-IP throttling on the unauthenticated auth routes. Off in the test
     # suite, which registers far more accounts per minute than a human would.

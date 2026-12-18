@@ -84,6 +84,8 @@ def _ai_off(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     ``.env`` can't quietly change what the suite is testing.
     """
     monkeypatch.setenv("LLM_ENABLED", "false")
+    monkeypatch.setenv("AI_FEATURES", "")
+    monkeypatch.setenv("AI_ALLOWED_USERS", "")
     # The suite registers more accounts per minute than the per-IP limit allows,
     # and every test shares one client host. Throttling is exercised separately.
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
@@ -111,12 +113,15 @@ def _ai_off(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @pytest.fixture
 def ai_on(_ai_off: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Switch the AI features on, for tests that mock the model itself.
+    """Switch every AI feature on for everyone, for tests that mock the model itself.
 
-    Depends on ``_ai_off`` purely for ordering — it must run after the default.
+    Depends on ``_ai_off`` purely for ordering — it must run after the default. The
+    per-feature, per-account switches are exercised in ``test_ai_access.py``.
     """
     monkeypatch.setenv("LLM_ENABLED", "true")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-never-used")
+    monkeypatch.setenv("AI_FEATURES", "*")
+    monkeypatch.setenv("AI_ALLOWED_USERS", "*")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

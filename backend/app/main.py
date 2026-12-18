@@ -5,8 +5,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 
 from app.config import get_settings
-from app.features import ai_enabled
+from app.deps import CurrentUser
+from app.features import AiFeature, feature_on
 from app.limits import limiter, rate_limit_handler
+from app.models import User
 from app.routers import (
     accounts,
     advisor,
@@ -65,12 +67,31 @@ def create_app() -> FastAPI:
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    def _features_for(user: User | None) -> FeaturesOut:
+        nl = feature_on(AiFeature.NL_CAPTURE, user)
+        ask = feature_on(AiFeature.ADVISOR, user)
+        note = feature_on(AiFeature.DAILY_NOTE, user)
+        return FeaturesOut(
+            ai_enabled=nl or ask or note, nl_capture=nl, advisor=ask, ai_daily_note=note
+        )
+
     @app.get("/features", response_model=FeaturesOut)
     def features() -> FeaturesOut:
-        """Which optional features are on. Unauthenticated: the client needs it
-        before it can render anything, and it reveals nothing user-specific."""
-        on = ai_enabled()
-        return FeaturesOut(ai_enabled=on, nl_capture=on, advisor=on, ai_daily_note=on)
+        """What is on for *anyone*: true only for a feature switched on for everybody.
+
+        Unauthenticated, so it reveals nothing user-specific. Signed-in clients read
+        `/me/features`, which answers for the caller.
+        """
+        return _features_for(None)
+
+    @app.get("/me/features", response_model=FeaturesOut)
+    def my_features(user: CurrentUser) -> FeaturesOut:
+        """What is on for the signed-in caller — the only answer a client should render.
+
+        The same `feature_on` the route guards use, so a feature shown here is one the
+        guard will let through, and one hidden here is one it will refuse.
+        """
+        return _features_for(user)
 
     app.include_router(auth.router)
     app.include_router(oauth.router)

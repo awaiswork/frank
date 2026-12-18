@@ -2,6 +2,8 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { askAdvisor, previewFromPartial } from '../api/advisor';
 import { useAdviceHistory, useFeatures, useSetFollowed } from '../api/hooks';
+import { useAuth } from '../auth/useAuth';
+import { giveAiConsent, hasAiConsent } from '../lib/aiConsent';
 import type { AdviceHistory, AdviceVerdict } from '../api/types';
 import { VerdictStamp } from '../components/VerdictStamp';
 import { ComingSoonBadge } from '../components/bits';
@@ -29,11 +31,20 @@ export function Advisor() {
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const { user } = useAuth();
+  // A question held back until the reader agrees to it going to Anthropic.
+  const [awaitingConsent, setAwaitingConsent] = useState<string | null>(null);
 
   function runAsk(q: string) {
     // Fail closed — the API 503s this while the feature is off, but never ask.
     if (!q.trim() || streaming || !features.advisor) return;
     setQuestion(q);
+    // Nothing leaves for Anthropic until this account has agreed on this device.
+    if (!user || !hasAiConsent(user.id)) {
+      setAwaitingConsent(q);
+      return;
+    }
+    setAwaitingConsent(null);
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -112,7 +123,17 @@ export function Advisor() {
 
       {off && <ComingSoonNotice />}
 
-      {!off && !streaming && !verdict && (
+      {awaitingConsent && user && (
+        <ConsentCard
+          onAllow={() => {
+            giveAiConsent(user.id);
+            runAsk(awaitingConsent);
+          }}
+          onDecline={() => setAwaitingConsent(null)}
+        />
+      )}
+
+      {!off && !streaming && !verdict && !awaitingConsent && (
         <div className="flex flex-wrap gap-2.5">
           {SUGGESTIONS.map(([label, ask]) => (
             <button
@@ -131,6 +152,45 @@ export function Advisor() {
       {!verdict && streaming && <StreamingPreview partial={partial} />}
 
       <History />
+    </section>
+  );
+}
+
+/**
+ * Asked once per account on each device, before anything is sent. The wording is the
+ * privacy policy's, so what the reader agrees to here is exactly what happens.
+ */
+function ConsentCard({ onAllow, onDecline }: { onAllow: () => void; onDecline: () => void }) {
+  return (
+    <section aria-labelledby="ai-consent-title">
+      <Card className="flex flex-col gap-3">
+        <p
+          id="ai-consent-title"
+          className="font-display text-[19px] font-semibold tracking-[-0.01em] text-ink"
+        >
+          Before Frankly answers
+        </p>
+        <p className="text-[14.5px] leading-relaxed text-ink-2">
+          To answer, Frankly sends your question and a summary of your finances to Anthropic, who
+          run the AI model: your income, what's safe to spend, this month's spending, your budgets
+          and goals, and your recent questions. Not your email address, your name or your individual
+          transactions.
+        </p>
+        <p className="text-[13px] text-muted">
+          Nothing is sent unless you ask.{' '}
+          <a href="/privacy.html" className="underline underline-offset-2 hover:text-ink">
+            Privacy policy
+          </a>
+        </p>
+        <div className="flex gap-2.5">
+          <Button type="button" onClick={onAllow}>
+            Allow and ask
+          </Button>
+          <Button type="button" variant="ghost" onClick={onDecline}>
+            Not now
+          </Button>
+        </div>
+      </Card>
     </section>
   );
 }
