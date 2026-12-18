@@ -26,7 +26,7 @@ import { NetWorthTrend } from '../components/NetWorthTrend';
 import { Button, Card, EmptyState, Field, SectionLabel, TextInput } from '../components/ui';
 import { Money } from '../components/Money';
 import { todayISO } from '../lib/date';
-import { parseAmountToCents } from '../lib/money';
+import { parseAmountToCents, parseSignedAmountToCents } from '../lib/money';
 import { useMoney } from '../lib/useMoney';
 
 /** Ledger accounts only — a car or a flat has no entries to sum, so it isn't one. */
@@ -402,8 +402,8 @@ function Reconcile({ account, onDone }: { account: Account; onDone: () => void }
   const [treatment, setTreatment] = useState<ReconcileTreatment | null>(null);
   const [categoryId, setCategoryId] = useState('');
 
-  const actual = parseAmountToCents(value.replace('-', ''));
-  const signed = actual == null ? null : value.trim().startsWith('-') ? -actual : actual;
+  // Signed, and zero is allowed: a card paid off reconciles to exactly nothing.
+  const signed = parseSignedAmountToCents(value, money.code);
   const delta = signed == null ? null : signed - account.balance_cents;
   const matches = delta === 0;
   const expenseCategories = (categories.data ?? []).filter((c) => c.kind === 'expense');
@@ -531,22 +531,27 @@ function Choice({
   );
 }
 
-function AddAccount({ onDone }: { onDone: () => void }) {
+export function AddAccount({ onDone }: { onDone: () => void }) {
+  const money = useMoney();
   const create = useCreateAccount();
   const [name, setName] = useState('');
   const [type, setType] = useState<AccountType>('current');
   const [opening, setOpening] = useState('');
   const [openedOn, setOpenedOn] = useState(todayISO());
 
+  // Signed on purpose: an overdraft or a card legitimately opens negative. Blank is a
+  // new account with nothing in it; anything unreadable is refused rather than read as
+  // zero, which would open the account at a balance nobody typed.
+  const openingCents = opening.trim() === '' ? 0 : parseSignedAmountToCents(opening, money.code);
+
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || openingCents == null) return;
     create.mutate(
       {
         name: name.trim(),
         type,
-        // Signed on purpose: an overdraft or a card legitimately opens negative.
-        opening_balance_cents: parseAmountToCents(opening.replace('-', '')) ?? 0,
+        opening_balance_cents: openingCents,
         opened_on: openedOn,
       },
       { onSuccess: onDone },
@@ -592,7 +597,13 @@ function AddAccount({ onDone }: { onDone: () => void }) {
             value={opening}
             onChange={(e) => setOpening(e.target.value)}
             placeholder="0"
+            aria-invalid={openingCents == null}
           />
+          {openingCents == null && (
+            <p className="mt-1.5 text-[13px] text-over">
+              That isn't an amount. Use a minus for an overdraft or a card: −250.
+            </p>
+          )}
         </Field>
 
         <Field label="As of">
@@ -607,7 +618,7 @@ function AddAccount({ onDone }: { onDone: () => void }) {
         </p>
 
         <div className="flex items-center gap-2.5">
-          <Button type="submit" disabled={!name.trim() || create.isPending}>
+          <Button type="submit" disabled={!name.trim() || openingCents == null || create.isPending}>
             {create.isPending ? 'Adding…' : 'Add account'}
           </Button>
           <Button type="button" variant="ghost" onClick={onDone}>
@@ -633,6 +644,7 @@ const ASSET_GROUPS: { value: AssetGroup; label: string }[] = [
 const STALE_DAYS = 90;
 
 function AssetRow({ asset, last }: { asset: Asset; last: boolean }) {
+  const money = useMoney();
   const value = useValueAsset();
   const update = useUpdateAsset();
   const [editing, setEditing] = useState(false);
@@ -643,9 +655,8 @@ function AssetRow({ asset, last }: { asset: Asset; last: boolean }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const cents = parseAmountToCents(amount.replace('-', ''));
-    if (cents == null) return;
-    const signed = amount.trim().startsWith('-') ? -cents : cents;
+    const signed = parseSignedAmountToCents(amount, money.code);
+    if (signed == null) return;
     value.mutate(
       { id: asset.id, value_cents: signed },
       {

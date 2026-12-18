@@ -5,6 +5,7 @@ import {
   formatMoney,
   moneyParts,
   parseAmountToCents,
+  parseSignedAmountToCents,
   SUPPORTED_CURRENCIES,
 } from './money';
 
@@ -176,5 +177,35 @@ describe('conventionFor', () => {
       expect(c.group).toBeTruthy();
       expect(c.decimal).not.toBe(c.group);
     }
+  });
+});
+
+describe('parseSignedAmountToCents', () => {
+  it('keeps the sign — an overdraft opens negative', () => {
+    expect(parseSignedAmountToCents('-250')).toBe(-25000);
+    expect(parseSignedAmountToCents('-12,50')).toBe(-1250);
+    expect(parseSignedAmountToCents('1 200')).toBe(120000);
+  });
+
+  it('accepts zero, which a balance legitimately is', () => {
+    expect(parseSignedAmountToCents('0')).toBe(0);
+    expect(parseSignedAmountToCents('0,00')).toBe(0);
+    expect(parseSignedAmountToCents('-0')).toBe(0);
+  });
+
+  it('round-trips its own formatted negatives, which use U+2212, not a hyphen', () => {
+    for (const code of ['EUR', 'GBP', 'USD', 'PLN']) {
+      const rendered = formatMoney(-1_234_56, { currency: code });
+      expect(rendered).toContain('\u2212');
+      expect(parseSignedAmountToCents(rendered, code)).toBe(-1_234_56);
+    }
+  });
+
+  it('reports unreadable input instead of reading it as zero', () => {
+    expect(parseSignedAmountToCents('')).toBeNull();
+    expect(parseSignedAmountToCents('-')).toBeNull();
+    expect(parseSignedAmountToCents('--5')).toBeNull();
+    expect(parseSignedAmountToCents('abc')).toBeNull();
+    expect(parseSignedAmountToCents('5-')).toBeNull();
   });
 });

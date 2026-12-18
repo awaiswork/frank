@@ -250,6 +250,27 @@ export function parseAmountToCents(input: string, currency?: string): number | n
 }
 
 /**
+ * A balance someone typed, which may be negative or zero — an overdraft, a card, an
+ * account paid down to nothing. `parseAmountToCents` refuses both on purpose (an
+ * expense's direction lives in its kind), so a balance field must not borrow it by
+ * stripping the sign and hoping the caller puts it back: one caller didn't, and every
+ * overdraft opened as money in the bank.
+ *
+ * Takes the hyphen or U+2212 — the minus `formatMoney` itself writes — so a formatted
+ * balance pasted back in keeps its sign. Null for anything unreadable, never zero: an
+ * unreadable balance is a typo to report, not an empty account to create.
+ */
+export function parseSignedAmountToCents(input: string, currency?: string): number | null {
+  const trimmed = input.trim();
+  const negative = trimmed.startsWith('-') || trimmed.startsWith(MINUS);
+  const body = negative ? trimmed.slice(1) : trimmed;
+  if (/^\s*0+(?:[.,]0+)?\s*$/.test(body)) return 0;
+  const cents = parseAmountToCents(body, currency);
+  if (cents == null) return null;
+  return negative ? -cents : cents;
+}
+
+/**
  * An amount in a currency that is not yours — `45,00 USD`.
  *
  * An ISO code rather than a symbol, deliberately. Symbols carry conventions the app
