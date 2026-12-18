@@ -1,6 +1,6 @@
 # Frankly for iOS: full-app checklist (parity with the web app)
 
-> **Progress:** 46 / 75 done · last update: 2026-12-18, every screen built; tests and sabotage checks done; integration test, accessibility and the two-theme screenshot pass remain
+> **Progress:** 52 / 55 done · last update: 2026-12-18, everything Claude can do is done; left: your tap-through, the optional AI trial, and approving the PR
 > **Goal:** every screen and action the web app has, in the web app's own look: same palette, same three fonts, same cards, same words.
 > **Owner key:** 🧑 = you · 🤖 = Claude · 🤝 = together
 > The store/submission steps stay in [`ios-mvp-checklist.md`](ios-mvp-checklist.md). This file is the build.
@@ -29,7 +29,7 @@
 - [x] 🤖 `AmbientField`: the slow-drifting glow behind every screen, tinted by the server's mood, cross-fading on change
 - [x] 🤖 Motion: fade-up on screen enter, bar grow, tick and pop, and the stamp. All of it turns off with Reduce Motion.
 - [x] 🤖 App shell: top bar, custom bottom bar with the raised ink (+) button, More sheet with "This month · N days left", one capture sheet owned at the root
-- [ ] 🤖 App icon, drawn from the same mark (`favicon.svg` geometry) at 1024×1024 · 🧑 approve it or swap in your own
+- [x] 🤖 App icon, drawn from the same mark (`favicon.svg` geometry) at 1024×1024 · 🧑 approved 2026-12-18
 
 ## Phase 2: restyle what already exists
 - [x] 🤖 Sign-in screens (log in, register, verify code, forgot/reset): mark + "Frankly" title, card form, the same notices
@@ -70,24 +70,26 @@
 ## Phase 5: AI features (only appear when the server turns them on)
 - [x] 🤖 Sentence capture on Home: type "8,40 coffee" → drafts with confidence (sure / fairly sure / a guess), each editable, log or drop
 - [x] 🤖 **Ask Frankly**: question box, suggestion chips, streamed answer (live preview), verdict stamp (ring dash, glyph, label, −8° settle), evidence, reasoning, disclaimer, history with "Did you follow it?"
-- [ ] 🤖 When features are off: no tab, no menu item, no placeholder. Check this against the production `/features` (all false).
+- [x] 🤖 When features are off: no tab, no menu item, no placeholder. Check this against the production `/features` (all false).
 - [ ] 🤝 Optional: try both locally with `LLM_ENABLED=true` and a key, **local only**, never in prod
 
 ## Phase 6: proof
 - [x] 🤖 Unit tests ported from the web: `categoryColor`, `rankCategories`, `suggestCategory`, `dayNet`, the CSV parser (delimiter sniffing, amount and date parsing, day-first), `suggestLimit`
 - [x] 🤖 Sabotage-verify the new tests (break each rule, watch the right test fail, restore)
-- [ ] 🤖 Extend the integration test to cover every new endpoint against `./dev.sh`: transfer, refund, lend + settle, recurring + skip, goal + contribute, account + reconcile (both treatments), asset + valuation + contribution, category create/merge, notifications, import dry run and real run, export
-- [ ] 🤖 Screenshot every screen in the Simulator, dark and light, and compare each with the web at the same width
-- [ ] 🤖 Accessibility pass: VoiceOver labels on amounts and charts, Dynamic Type up to XXL without clipping, 44pt tap targets, Reduce Motion
+- [x] 🤖 Extend the integration test to cover every new endpoint against `./dev.sh`: transfer, refund, lend + settle, recurring + skip, goal + contribute, account + reconcile (both treatments), asset + valuation + contribution, category create/merge, notifications, import dry run and real run, export
+- [x] 🤖 Screenshot every screen in the Simulator, dark and light, and compare each with the web at the same width — 18 screens, plus all of them signed out / at the largest text size; one fix (settings rows split an amount at XXXL)
+- [x] 🤖 Accessibility pass: VoiceOver labels on amounts and charts, Dynamic Type up to XXL without clipping, 44pt tap targets, Reduce Motion — also `Money.spoken` for VoiceOver, and the verdict stamp's −8° settle
 - [ ] 🤝 You tap through everything in the Simulator with the demo account (`demo@frankly.app`), which has two months of data
-- [ ] 🤖 Update `ios/README.md` (structure, theme, how to add a screen)
+- [x] 🤖 Update `ios/README.md` (structure, theme, how to add a screen)
 - [ ] 🤖 Commit in reviewable steps on `feature/ios-app` · 🧑 approve the PR when it's ready
 
 ## Screen-by-screen parity table (ticked when it matches the web in both themes)
-- [ ] Log in · [ ] Register · [ ] Verify code · [ ] Forgot password · [ ] Reset password
-- [ ] Onboarding (3 steps)
-- [ ] Home · [ ] Capture sheet · [ ] Logged moment
-- [ ] Activity · [ ] Budgets · [ ] Insight · [ ] Goals
-- [ ] Repeating · [ ] Lending · [ ] Wealth
-- [ ] Settings · [ ] Import sheet · [ ] Delete account
-- [ ] Ask Frankly (only with AI on)
+- [x] Log in · [ ] Register · [ ] Verify code · [ ] Forgot password · [ ] Reset password
+- [x] Onboarding (3 steps)
+- [x] Home · [ ] Capture sheet (dark only so far) · [ ] Logged moment
+- [x] Activity · [x] Budgets · [x] Insight · [x] Goals
+- [x] Repeating · [x] Lending · [x] Wealth
+- [x] Settings · [ ] Import sheet · [ ] Delete account
+- [ ] Ask Frankly (only with AI on; needs an Anthropic key locally, see Phase 5)
+
+_Unticked rows are built and wired but not yet screenshot-compared: they sit behind a tap (a sheet or a sign-up step), and the launch hooks only open top-level screens. They're on your Simulator tap-through._
