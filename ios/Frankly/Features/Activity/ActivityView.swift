@@ -56,15 +56,7 @@ struct ActivityView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                arrow("chevron.left", "Previous month") { month = CalendarDate.shiftMonth(month, -1) }
-                Text(CalendarDate.monthLabel(month))
-                    .font(.display(22))
-                    .tracking(-0.44)
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-                arrow("chevron.right", "Next month") { month = CalendarDate.shiftMonth(month, 1) }
-            }
+            MonthSwitcher(month: $month)
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.muted)
                 TextField("", text: $query, prompt: Text("Search").foregroundStyle(Color.faint))
@@ -85,19 +77,6 @@ struct ActivityView: View {
             .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.input, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.input, style: .continuous).strokeBorder(Color.line2))
         }
-    }
-
-    private func arrow(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.ink2)
-                .frame(width: 34, height: 34)
-                .background(Color.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.line2))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     private var chips: some View {

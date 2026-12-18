@@ -167,7 +167,9 @@ struct FranklyButtonStyle: ButtonStyle {
             configuration.label
                 .font(.body(style.fontSize, .semibold))
                 .lineLimit(1)
-                .padding(.horizontal, style.variant == .ghost ? 10 : 20)
+                // A button's label is never the thing that gives way in a tight row.
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, style.variant == .ghost ? 10 : style.height < 40 ? 14 : 20)
                 .frame(minHeight: style.height)
                 .frame(maxWidth: style.fullWidth ? .infinity : nil)
                 .foregroundStyle(foreground)
@@ -663,5 +665,39 @@ struct FlowLayout: Layout {
             x += size.width + spacing
             line = max(line, size.height)
         }
+    }
+}
+
+// MARK: - Month switcher
+
+/// "‹ June 2026 ›" (`components/MonthSwitcher.tsx`).
+struct MonthSwitcher: View {
+    @Binding var month: String
+    var size: CGFloat = 22
+
+    var body: some View {
+        HStack(spacing: 10) {
+            arrow("chevron.left", "Previous month") { month = CalendarDate.shiftMonth(month, -1) }
+            Text(CalendarDate.monthLabel(month))
+                .font(.display(size))
+                .tracking(-size * 0.02)
+                .foregroundStyle(Color.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            arrow("chevron.right", "Next month") { month = CalendarDate.shiftMonth(month, 1) }
+        }
+    }
+
+    private func arrow(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.ink2)
+                .frame(width: 34, height: 34)
+                .background(Color.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.line2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }

@@ -30,7 +30,9 @@ final class LedgerEvents {
 
 struct RootView: View {
     @Environment(Session.self) private var session
-    @State private var onboardingDone = false
+    /// Decided once per sign-in, not on every render: step one saves the income, which
+    /// would otherwise end setup the moment it is entered.
+    @State private var onboardingFor: String?
 
     var body: some View {
         Group {
@@ -41,8 +43,9 @@ struct RootView: View {
             case .signedOut:
                 AuthFlowView()
             case .signedIn(let user):
-                if Onboarding.isNeeded(for: user) && !onboardingDone {
-                    OnboardingView(user: user) { onboardingDone = true }
+                if onboardingFor == user.id {
+                    OnboardingView(user: user) { onboardingFor = nil }
+                        .environment(\.currency, user.currency)
                 } else {
                     AppShell(user: user)
                         .environment(\.currency, user.currency)
@@ -50,7 +53,9 @@ struct RootView: View {
             }
         }
         .animation(.frankly(0.35), value: session.state)
-        .onChange(of: session.user?.id) { onboardingDone = false }
+        .onChange(of: session.user?.id, initial: true) {
+            onboardingFor = session.user.flatMap { Onboarding.isNeeded(for: $0) ? $0.id : nil }
+        }
     }
 }
 
