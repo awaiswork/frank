@@ -1,0 +1,3 @@
+#include "Shared.xcconfig"
+// Production. TestFlight and App Store builds use Release.
+API_BASE_URL = https:/$()/api.askfrankly.app

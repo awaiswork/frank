@@ -1,0 +1,3 @@
+#include "Shared.xcconfig"
+// Local API from ./dev.sh. Works in the Simulator, which shares the Mac's network.
+API_BASE_URL = http:/$()/localhost:8000

@@ -1,0 +1,2 @@
+// Settings shared by every configuration. The API URL is the only thing that differs.
+// Note `$()` inside the URLs: in an xcconfig, `//` starts a comment.
